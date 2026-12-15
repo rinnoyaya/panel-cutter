@@ -191,6 +191,10 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 footer.credit { margin: 22px 0 4px; text-align: center; font-size: 0.78rem; color: var(--muted); line-height: 1.8; }
 footer.credit a { color: inherit; }
+.terms { margin: 8px auto 0; max-width: 640px; text-align: left; }
+.terms summary { cursor: pointer; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
+.terms ol { margin: 10px 0 6px; padding-left: 1.4em; display: grid; gap: 6px; line-height: 1.6; }
+.terms p { margin: 0 0 6px; }
 
 /* 底部操作列 */
 .bar {
@@ -383,8 +387,20 @@ footer.credit a { color: inherit; }
   </div>
 
   <footer class="credit">
-    圖片分割工具 © 2026 懧雃・保留所有權利<br>
-    意見回饋：<a href="https://www.threads.net/@saibasitan" target="_blank" rel="noopener">Threads @saibasitan</a>
+    圖片分割工具 © 2026 懧雃・意見回饋：<a href="https://www.threads.net/@saibasitan" target="_blank" rel="noopener">Threads @saibasitan</a>
+    <details class="terms">
+      <summary>著作權聲明</summary>
+      <ol>
+        <li><b>著作權歸屬</b>：本工具（圖片分割工具）之程式碼、介面設計、圖示及說明文字，由懧雃開發製作，著作權歸懧雃所有。</li>
+        <li><b>功能概念</b>：本工具之開發目的僅為方便本人自行使用。圖片分割為常見之圖片處理功能，本工具所提供之功能概念並非本人首創，本人亦不主張對該等功能概念享有任何權利。</li>
+        <li><b>使用授權</b>：任何人均得免費使用本工具網頁，個人及商業用途皆可。如欲重製、修改或重新公開發布本工具之程式碼，請標示原作者「懧雃」並附上本聲明，且不得宣稱為自己之原創作品。</li>
+        <li><b>隱私</b>：本工具所處理之圖片僅於使用者自己的裝置上運算，不會上傳至任何伺服器，本人亦無法取得使用者之圖片或任何使用資料。</li>
+        <li><b>免責聲明</b>：本工具依現狀提供，不擔保其無錯誤或適用於特定用途。使用者應自行確認處理結果並妥善保留原始檔案；因使用本工具所生之任何損失，本人不負賠償責任。</li>
+        <li><b>圖片權利</b>：使用者應確認自己有權處理所使用之圖片。使用本工具處理或發布圖片所涉及之著作權等責任，由使用者自行負擔。</li>
+        <li><b>第三方資源</b>：本工具使用 Google Fonts 提供之 Noto Sans TC 及 IBM Plex Mono 字型，依 SIL Open Font License 1.1 授權使用。</li>
+      </ol>
+      <p>如有任何問題或授權相關事宜，請透過 Threads 聯繫。</p>
+    </details>
   </footer>
 </div>
 
@@ -414,6 +430,7 @@ footer.credit a { color: inherit; }
 <script>
 /*!
  * 圖片分割工具 © 2026 懧雃 (Threads @saibasitan)
+ * 著作權聲明請見頁尾或 README
  */
 (() => {
   "use strict";
