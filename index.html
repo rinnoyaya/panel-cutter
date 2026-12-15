@@ -1,0 +1,1600 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>圖片分割工具</title>
+<meta name="description" content="在手機或電腦上把圖片依原始解析度切成多張：等分、依尺寸、長圖自動找空白、自訂區塊，支援批次與多種解析度輸出。圖片只在你的裝置上處理。">
+<meta name="author" content="懧雃">
+<meta name="theme-color" content="#1f5b46">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="圖片分割">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* 版面：手機單欄（上傳 → 預覽 → 設定 → 結果，底部固定操作列）；寬螢幕左設定、右預覽。預覽區是一塊綠色切割墊，邊緣有像素尺規。 */
+:root {
+  --bg: #edf0ec;
+  --surface: #ffffff;
+  --ink: #17221c;
+  --muted: #5a6960;
+  --line: #d3dbd5;
+  --mat: #1f5b46;
+  --mat-line: rgba(231, 244, 236, 0.14);
+  --mat-ink: #dcebe2;
+  --accent: #1f5b46;
+  --accent-ink: #ffffff;
+  --blade: #e0822a;
+  --soft: #e3ebe5;
+  --danger: #b3382c;
+  --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 12px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1411; --surface: #161f1a; --ink: #e3ebe6; --muted: #93a39a; --line: #2a3630;
+    --mat: #173f31; --mat-line: rgba(220, 240, 228, 0.10); --mat-ink: #cfe3d7;
+    --accent: #5cbf93; --accent-ink: #0b1510; --blade: #f09d4a; --soft: #1f2a24; --danger: #e0705f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1411; --surface: #161f1a; --ink: #e3ebe6; --muted: #93a39a; --line: #2a3630;
+  --mat: #173f31; --mat-line: rgba(220, 240, 228, 0.10); --mat-ink: #cfe3d7;
+  --accent: #5cbf93; --accent-ink: #0b1510; --blade: #f09d4a; --soft: #1f2a24; --danger: #e0705f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { background: var(--bg); color: var(--ink); margin: 0; }
+body { font-family: var(--font-body); font-size: 15px; line-height: 1.55; -webkit-text-size-adjust: 100%; padding-top: env(safe-area-inset-top, 0px); }
+img { max-width: 100%; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+
+.wrap {
+  max-width: 1180px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 18px 0;
+}
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 14px; }
+header.top h1 { font-size: 1.35rem; margin: 0; letter-spacing: 0.02em; text-wrap: balance; }
+header.top h1 small { font-size: 0.78rem; font-weight: 500; color: var(--muted); margin-left: 8px; letter-spacing: 0.04em; }
+header.top p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+.layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .layout { grid-template-columns: 360px minmax(0, 1fr); align-items: start; }
+  .side { grid-column: 1; grid-row: 1 / span 3; }
+  .stage { grid-column: 2; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); }
+  .results { grid-column: 2; }
+}
+.side { display: grid; gap: 12px; min-width: 0; }
+/* 手機：上傳 → 預覽 → 其他設定 → 結果 */
+@media (max-width: 899px) {
+  .layout { gap: 12px; }
+  .side { display: contents; }
+  .side > .card { order: 3; }
+  .side > .card:first-child { order: 1; }
+  .stage { order: 2; }
+  .results { order: 4; }
+}
+.stage, .results { min-width: 0; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.card h2 { font-size: 0.8rem; font-weight: 700; margin: 0; color: var(--muted); letter-spacing: 0.08em; }
+.card h3 { font-size: 0.78rem; font-weight: 700; margin: 4px 0 0; color: var(--muted); }
+
+/* 上傳 */
+.pick {
+  display: flex; align-items: center; gap: 12px; padding: 12px; border: 1.5px dashed var(--line);
+  border-radius: 10px; cursor: pointer; background: var(--soft); position: relative;
+}
+.pick:focus-within, .pick.drag { border-color: var(--accent); }
+.pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.pick .btn { flex: none; }
+.info { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 0.85rem; margin: 0; }
+.info dt { color: var(--muted); }
+.info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.badge { display: inline-block; font-size: 0.72rem; padding: 1px 8px; border-radius: 99px; background: var(--blade); color: #fff; margin-left: 6px; vertical-align: 1px; }
+
+.queue { display: flex; gap: 8px; overflow-x: auto; padding: 8px 2px 4px; -webkit-overflow-scrolling: touch; }
+.q-item { position: relative; flex: none; width: 74px; display: grid; gap: 2px; }
+.q-item > button.q-pick { all: unset; cursor: pointer; display: grid; gap: 2px; border-radius: 8px; padding: 3px; border: 2px solid transparent; }
+.q-item.on > button.q-pick { border-color: var(--accent); background: var(--soft); }
+.q-item > button.q-pick:focus-visible { outline: 2px solid var(--accent); }
+.q-item img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; display: block; background: var(--soft); }
+.q-item span { font-size: 0.68rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 64px; }
+.q-item .q-del { position: absolute; top: -6px; right: 2px; width: 22px; height: 22px; border-radius: 99px; border: 0; background: var(--ink); color: var(--surface); font-size: 0.8rem; line-height: 1; cursor: pointer; }
+
+/* 控制項 */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--soft); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { text-align: center; padding: 8px 2px; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 500; color: var(--muted); line-height: 1.3; }
+.seg input:checked + label { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg input:focus-visible + label { outline: 2px solid var(--accent); }
+
+.panel { display: grid; gap: 10px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.field { display: grid; gap: 4px; flex: 1 1 120px; min-width: 0; }
+.field span { font-size: 0.8rem; color: var(--muted); }
+input[type=text], input[type=number] {
+  width: 100%; font: inherit; font-family: var(--font-num); font-size: 16px; color: var(--ink);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+input[type=range] { width: 100%; accent-color: var(--accent); }
+input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; font: inherit; font-size: 0.86rem; user-select: none; background: var(--surface); color: var(--ink); }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip:has(input:checked), .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chip:has(input:focus-visible), .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip.small { padding: 4px 10px; font-family: var(--font-num); }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.9rem; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.summary { font-size: 0.86rem; font-weight: 500; color: var(--accent); margin: 0; overflow-wrap: anywhere; }
+.summary.err { color: var(--danger); }
+.summary small { display: block; font-weight: 400; color: var(--muted); }
+
+.tools { border-top: 1px dashed var(--line); padding-top: 10px; display: grid; gap: 8px; }
+
+.regions { display: grid; gap: 6px; }
+.region { display: grid; grid-template-columns: 26px repeat(4, minmax(0, 1fr)) 34px; gap: 4px; align-items: center; border-radius: 8px; }
+.region.sel { background: color-mix(in srgb, #ffd84a 30%, transparent); }
+.region b { font-family: var(--font-num); font-size: 0.8rem; color: var(--muted); text-align: center; }
+.region input { padding: 6px; font-size: 16px; }
+.region.head span { font-size: 0.72rem; color: var(--muted); text-align: center; }
+.region.bad input { border-color: var(--danger); }
+
+.btn {
+  font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 11px 16px; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.btn.ghost { background: var(--soft); color: var(--ink); font-weight: 500; }
+.btn.blade { background: var(--blade); color: #fff; }
+.btn.mini { padding: 6px 10px; font-size: 0.82rem; border-radius: 8px; }
+.btn.icon { padding: 6px; width: 34px; height: 34px; background: transparent; color: var(--muted); font-size: 1.1rem; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* 預覽（切割墊） */
+.stage .card { padding: 0; overflow: hidden; gap: 0; }
+.stage-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; flex-wrap: wrap; }
+.stage-head h2 { margin: 0; }
+.zoombar { display: flex; gap: 4px; align-items: center; }
+.zoombar .num { font-size: 0.78rem; color: var(--muted); min-width: 3.6em; text-align: center; }
+.mat { background: var(--mat); position: relative; overflow: hidden; min-width: 0; }
+#preview { display: block; width: 100%; max-width: 100%; touch-action: none; -webkit-user-select: none; user-select: none; }
+#preview.drawing { cursor: crosshair; }
+.stage-foot { padding: 8px 14px; font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
+
+/* 結果 */
+.results .card { gap: 12px; }
+.res-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.res-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.thumb { border: 1px solid var(--line); border-radius: 10px; padding: 6px; background: var(--soft); cursor: pointer; display: grid; gap: 4px; text-align: center; font: inherit; color: inherit; }
+.thumb canvas { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 14px 14px; border-radius: 6px; }
+.thumb span { font-size: 0.72rem; color: var(--muted); }
+.thumb span b { color: var(--ink); font-weight: 500; }
+.empty { color: var(--muted); font-size: 0.9rem; margin: 0; }
+
+footer.credit { margin: 22px 0 4px; text-align: center; font-size: 0.78rem; color: var(--muted); line-height: 1.8; }
+footer.credit a { color: inherit; }
+
+/* 底部操作列 */
+.bar {
+  position: sticky; bottom: 0; z-index: 5; margin-top: 12px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.bar-in { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bar .status { grid-column: 1 / -1; font-size: 0.8rem; color: var(--muted); min-height: 1.2em; overflow-wrap: anywhere; }
+.progress { grid-column: 1 / -1; height: 4px; background: var(--soft); border-radius: 4px; overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--blade); transition: width .15s; }
+
+/* 單張檢視 */
+.viewer { position: fixed; inset: 0; z-index: 20; background: rgba(8, 14, 11, 0.94); display: grid; grid-template-rows: auto 1fr auto; color: #e8efe9; }
+.viewer header, .viewer footer {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px));
+}
+.viewer header { padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: 10px; justify-content: space-between; }
+.viewer footer { padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); justify-content: center; }
+.viewer .meta { font-size: 0.85rem; min-width: 0; }
+.viewer .scroller { overflow: auto; -webkit-overflow-scrolling: touch; display: grid; place-items: center; min-height: 0; }
+.viewer .scroller.fit canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+.viewer canvas { display: block; background: repeating-conic-gradient(#cfd6d1 0 25%, #fff 0 50%) 0 0 / 16px 16px; image-rendering: auto; }
+.viewer .scroller.real canvas { max-width: none; image-rendering: pixelated; }
+.viewer .btn.ghost { background: rgba(255,255,255,.12); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) { .progress i { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <h1>圖片分割工具<small>by 懧雃</small></h1>
+    <p>圖片只在你的裝置上處理，不會上傳到任何地方</p>
+  </header>
+
+  <div class="layout">
+    <section class="side" aria-label="設定">
+      <div class="card">
+        <h2>1 · 上傳圖片</h2>
+        <label class="pick" id="pick">
+          <input type="file" id="file" accept="image/*" multiple>
+          <span class="btn">選擇圖片</span>
+          <span class="hint">可以一次選多張。電腦上也能直接拖曳進來</span>
+        </label>
+        <div class="queue" id="queue" hidden></div>
+        <dl class="info" id="info"></dl>
+      </div>
+
+      <div class="card">
+        <h2>2 · 分割方式</h2>
+        <div class="seg" role="radiogroup" aria-label="分割方式">
+          <input type="radio" name="mode" id="m-equal" value="equal" checked><label for="m-equal">等分</label>
+          <input type="radio" name="mode" id="m-size" value="size"><label for="m-size">依尺寸</label>
+          <input type="radio" name="mode" id="m-auto" value="auto"><label for="m-auto">自動找空白</label>
+          <input type="radio" name="mode" id="m-custom" value="custom"><label for="m-custom">自訂區塊</label>
+        </div>
+
+        <div id="p-equal" class="panel">
+          <div class="row">
+            <label class="field"><span>欄數（橫向切幾份）</span><input type="number" id="cols" min="1" max="70" value="3" inputmode="numeric"></label>
+            <label class="field"><span>列數（直向切幾份）</span><input type="number" id="rows" min="1" max="70" value="3" inputmode="numeric"></label>
+          </div>
+          <div class="chips" id="presets"></div>
+          <p class="hint">像素以整數平均分配，所有區塊加起來剛好是整張原圖。</p>
+        </div>
+
+        <div id="p-size" class="panel" hidden>
+          <h3>社群尺寸（依這張圖自動算出每塊大小）</h3>
+          <div class="chips" id="ratios"></div>
+          <div class="row">
+            <label class="field"><span>每塊寬度 px</span><input type="text" id="sw" value="1080" inputmode="numeric"></label>
+            <label class="field"><span>每塊高度 px</span><input type="text" id="sh" value="1080" inputmode="numeric"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="keep" checked>保留邊緣不足尺寸的剩餘部分</label>
+          <p class="hint">可用逗號輸入多個數值，例如 300,500,800，會依序使用，用完後重複最後一個。</p>
+        </div>
+
+        <div id="p-auto" class="panel" hidden>
+          <div class="seg" role="radiogroup" aria-label="長圖方向">
+            <input type="radio" name="dir" id="d-v" value="v" checked><label for="d-v">直向長圖<br><small>上下切開</small></label>
+            <input type="radio" name="dir" id="d-h" value="h"><label for="d-h">橫向長圖<br><small>左右切開</small></label>
+          </div>
+          <div class="row">
+            <label class="field"><span>空白至少幾 px 才切</span><input type="number" id="minGap" min="1" value="8" inputmode="numeric"></label>
+            <label class="field"><span>每張至少 px</span><input type="number" id="minSeg" min="1" value="200" inputmode="numeric"></label>
+            <label class="field"><span>每張最多 px（0 = 不限）</span><input type="number" id="maxSeg" min="0" value="0" inputmode="numeric"></label>
+          </div>
+          <label class="field"><span>容許色差：<b class="num" id="tolOut">10</b>（空白處有雜點或漸層就調高）</span><input type="range" id="tol" min="0" max="80" value="10"></label>
+          <label class="check"><input type="checkbox" id="trim" checked>裁掉每張頭尾的空白</label>
+          <p class="hint">適合條漫、長截圖、劇情圖卡：在格子之間的純色空白處下刀，不會切到人物或對話框。白色、黑色或其他純色的間隔都可以。</p>
+        </div>
+
+        <div id="p-common" class="panel">
+          <label class="field" style="max-width:220px"><span>相鄰兩張重疊 px</span><input type="number" id="overlap" min="0" value="0" inputmode="numeric"></label>
+        </div>
+
+        <div id="lineTools" class="tools">
+          <div class="row">
+            <button class="btn ghost mini" type="button" id="addH">＋ 橫向分割線</button>
+            <button class="btn ghost mini" type="button" id="addV">＋ 直向分割線</button>
+            <button class="btn ghost mini" type="button" id="delLine" disabled>刪除選取的線</button>
+            <button class="btn ghost mini" type="button" id="resetLines" disabled>重設</button>
+          </div>
+          <div class="row" id="linePosRow" hidden>
+            <label class="field" style="max-width:220px"><span id="linePosLabel">選取的線位置 px</span><input type="number" id="linePos" inputmode="numeric"></label>
+          </div>
+          <p class="hint">在預覽圖上拖曳分割線（或尺規上的小三角形）就能微調位置；點一下線條可以選取。</p>
+        </div>
+
+        <div id="p-custom" class="panel" hidden>
+          <div class="regions" id="regions"></div>
+          <div class="row">
+            <button class="btn ghost" type="button" id="addRegion">＋ 新增區塊</button>
+            <button class="btn ghost" type="button" id="clearRegions">全部清空</button>
+          </div>
+          <p class="hint">在預覽圖空白處拖曳可以框出新區塊；拖曳區塊內部可移動，拖四個角的小方塊可縮放。</p>
+        </div>
+
+        <p class="summary" id="summary" aria-live="polite"></p>
+      </div>
+
+      <div class="card">
+        <h2>3 · 輸出解析度（可複選）</h2>
+        <div class="chips" id="scales"></div>
+        <div class="row">
+          <label class="check" style="align-items:center"><input type="checkbox" id="customOn">自訂比例</label>
+          <input type="number" id="customPct" min="1" max="800" value="150" inputmode="numeric" style="width:90px">
+          <span class="hint">%</span>
+        </div>
+        <div class="row">
+          <label class="check" style="align-items:center"><input type="checkbox" id="fixOn">固定寬度</label>
+          <input type="number" id="fixW" min="1" max="16000" value="1080" inputmode="numeric" style="width:100px">
+          <span class="hint">px</span>
+        </div>
+        <p class="hint">100% 直接複製原始像素，不縮放；其他比例用高品質縮放。</p>
+      </div>
+
+      <div class="card">
+        <h2>4 · 格式與儲存</h2>
+        <div class="seg" role="radiogroup" aria-label="檔案格式">
+          <input type="radio" name="fmt" id="f-png" value="png" checked><label for="f-png">PNG 無損</label>
+          <input type="radio" name="fmt" id="f-jpg" value="jpg"><label for="f-jpg">JPEG</label>
+        </div>
+        <label class="field" id="qRow" hidden><span>JPEG 品質：<b class="num" id="qOut">95</b>（數字越小檔案越小）</span><input type="range" id="q" min="50" max="100" value="95"></label>
+        <label class="check" id="batchRow" hidden><input type="checkbox" id="batchAll" checked><span>下載時把設定套用到全部 <b id="batchN">0</b> 張圖片</span></label>
+        <label class="check"><input type="checkbox" id="autoDl" checked>切割後自動打包下載（ZIP）</label>
+        <label class="check"><input type="checkbox" id="subDir" checked>ZIP 內依解析度分資料夾</label>
+        <p class="hint" id="saveHint">iPhone：ZIP 會存到「檔案」App，點一下就能解壓縮。想直接存進「照片」，請用結果區的「逐張儲存」。</p>
+      </div>
+    </section>
+
+    <section class="stage" aria-label="預覽">
+      <div class="card">
+        <div class="stage-head">
+          <h2>原圖與分割線</h2>
+          <div class="zoombar">
+            <button class="btn ghost mini" type="button" id="undo" disabled title="復原（Ctrl/⌘ + Z）">↶ 復原</button>
+            <button class="btn ghost mini" type="button" id="zOut" aria-label="縮小">－</button>
+            <span class="num" id="zLabel">100%</span>
+            <button class="btn ghost mini" type="button" id="zIn" aria-label="放大">＋</button>
+            <button class="btn ghost mini" type="button" id="zFit">符合</button>
+          </div>
+        </div>
+        <div class="mat"><canvas id="preview" aria-label="原圖與分割線預覽"></canvas></div>
+        <div class="stage-foot"><span id="stageHint">點一下區塊可以看原始解析度・雙指可縮放</span><span id="dims" class="num"></span><span id="cursor" class="num"></span></div>
+      </div>
+    </section>
+
+    <section class="results" aria-label="切割結果">
+      <div class="card">
+        <div class="res-head">
+          <h2 id="resTitle">切割結果</h2>
+          <div class="res-actions">
+            <button class="btn ghost" type="button" id="saveEach" disabled>逐張儲存</button>
+            <button class="btn ghost" type="button" id="dlZip2" disabled>下載 ZIP</button>
+          </div>
+        </div>
+        <div class="thumbs" id="thumbs"></div>
+        <p class="empty" id="resEmpty">按下方「切割並預覽」後，切好的每一張會出現在這裡。</p>
+      </div>
+    </section>
+  </div>
+
+  <footer class="credit">
+    圖片分割工具 © 2026 懧雃・保留所有權利<br>
+    意見回饋：<a href="https://www.threads.net/@saibasitan" target="_blank" rel="noopener">Threads @saibasitan</a>
+  </footer>
+</div>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="progress" aria-hidden="true"><i id="prog"></i></div>
+    <button class="btn" type="button" id="cut">切割並預覽</button>
+    <button class="btn blade" type="button" id="dlZip">下載全部 ZIP</button>
+    <div class="status" id="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="單張檢視">
+  <header>
+    <div class="meta" id="vMeta"></div>
+    <button class="btn ghost" type="button" id="vClose">關閉</button>
+  </header>
+  <div class="scroller fit" id="vScroll"><canvas id="vCanvas"></canvas></div>
+  <footer>
+    <button class="btn ghost" type="button" id="vPrev">上一張</button>
+    <button class="btn ghost" type="button" id="vMode">實際像素 100%</button>
+    <button class="btn ghost" type="button" id="vNext">下一張</button>
+    <button class="btn blade" type="button" id="vSave">存這張</button>
+  </footer>
+</div>
+
+<script>
+/*!
+ * 圖片分割工具 © 2026 懧雃 (Threads @saibasitan)
+ */
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const MAX_TILES = 5000;
+  const MAX_CANVAS = 16000000; // iPhone Safari 單一畫布像素上限約 1677 萬
+  const MAX_ITEMS = 30;
+  const SCALES = [
+    { f: 2, label: "200%", folder: "200%", tag: "200pct" },
+    { f: 1, label: "100% 原始", folder: "100%_原始", tag: "100pct" },
+    { f: 0.75, label: "75%", folder: "75%", tag: "75pct" },
+    { f: 0.5, label: "50%", folder: "50%", tag: "50pct" },
+    { f: 0.25, label: "25%", folder: "25%", tag: "25pct" },
+  ];
+  const RATIOS = [
+    { label: "IG 方形 1:1", r: 1 },
+    { label: "IG 直式 4:5", r: 4 / 5 },
+    { label: "限動 9:16", r: 9 / 16 },
+    { label: "橫式 1.91:1", r: 1.91 },
+  ];
+
+  // 每張圖片各自的狀態：items[i] = { img, W, H, name, regions, manual, hist, ana, ... }
+  const st = {
+    items: [], cur: -1,
+    tiles: [], bounds: null, busy: false, cutDone: false, viewIdx: 0, fit: true,
+    zoom: 1, cx: 0, cy: 0, sel: null, ratio: null, // sel = { type: "x" | "y" | "r", i }
+  };
+  const item = () => st.items[st.cur] || null;
+
+  // ---------- 儲存（在 Claude 裡用下載功能；一般瀏覽器直接下載） ----------
+  let saver = null;
+  const saverReady = (async () => {
+    try { if (window.claude && typeof window.claude.use === "function") saver = await window.claude.use("downloads"); }
+    catch (e) { saver = null; }
+  })();
+  async function saveFile(filename, blob) {
+    if (window.claude && typeof window.claude.use === "function") await saverReady;
+    if (saver) {
+      try { await saver.save({ filename, data: blob }); return "saved"; }
+      catch (e) {
+        const c = e && e.code;
+        if (c === "declined") return "declined";
+        if (c === "rate_limited") return "rate";
+        if (c === "too_large") return "too_large";
+        throw new Error((e && e.message) || "無法儲存檔案");
+      }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return "saved";
+  }
+
+  // ---------- 小工具 ----------
+  const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(2) + " MB" : n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B";
+  const safeName = (s) => (s || "image").replace(/[\\/:*?"<>|#%&{}$!'@+`=]/g, "_").trim() || "image";
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pad = (n, w) => String(n).padStart(w, "0");
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const stamp = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1, 2)}${pad(d.getDate(), 2)}_${pad(d.getHours(), 2)}${pad(d.getMinutes(), 2)}${pad(d.getSeconds(), 2)}`; };
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const num = (id, d, lo, hi) => { const v = parseInt($(id).value, 10); return clamp(Number.isFinite(v) ? v : d, lo, hi); };
+  function setStatus(t, pct) { $("status").textContent = t || ""; $("prog").style.width = (pct == null ? 0 : pct) + "%"; }
+
+  // ---------- 載入圖片 ----------
+  async function decodeBlob(blob) {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); return null; }
+    img._url = url;
+    return img;
+  }
+  function uniqueName(base) {
+    const names = new Set(st.items.map((i) => i.name));
+    let n = base, k = 2;
+    while (names.has(n)) n = `${base}_${k++}`;
+    return n;
+  }
+  function newItem(img, blob, fileName, sample) {
+    return {
+      img, W: img.naturalWidth, H: img.naturalHeight, fileName,
+      name: uniqueName(safeName(fileName.replace(/\.[^.]+$/, ""))),
+      size: blob.size, type: (blob.type || "").replace("image/", "").toUpperCase() || "未知",
+      sample: !!sample, regions: [], manual: null, hist: [], ana: {},
+    };
+  }
+  const isImageFile = (f) => f && ((f.type || "").startsWith("image/") || /\.(heic|heif|png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name || ""));
+
+  async function addFiles(list) {
+    const files = [...list].filter(isImageFile);
+    if (!files.length || st.busy) return;
+    if (st.items.length && st.items.every((i) => i.sample)) { st.items.forEach((i) => URL.revokeObjectURL(i.img._url)); st.items = []; st.cur = -1; }
+    let first = -1, failed = 0, over = 0;
+    for (let k = 0; k < files.length; k++) {
+      if (st.items.length >= MAX_ITEMS) { over = files.length - k; break; }
+      setStatus(`正在讀取 ${k + 1} / ${files.length}…`);
+      const img = await decodeBlob(files[k]);
+      if (!img) { failed++; continue; }
+      st.items.push(newItem(img, files[k], files[k].name, false));
+      if (first < 0) first = st.items.length - 1;
+    }
+    if (first >= 0) selectItem(first);
+    const extra = (failed ? `；${failed} 張無法讀取，請換成 PNG、JPG 或 HEIC` : "") + (over ? `；一次最多 ${MAX_ITEMS} 張，略過 ${over} 張` : "");
+    if (first < 0) { setStatus("這個檔案無法讀取，請換一張 PNG、JPG 或 HEIC 圖片。" + extra); return; }
+    const it = item(), longImg = it.H / it.W >= 2.5 || it.W / it.H >= 2.5;
+    let msg = st.items.length > 1 ? `已載入 ${st.items.length} 張圖片，上方可切換。` : "圖片已載入，設定好分割方式後按「切割並預覽」。";
+    if (longImg && mode() !== "auto") msg += "這張是長圖，可以試試「自動找空白」。";
+    setStatus(msg + extra);
+  }
+  function selectItem(i) {
+    st.cur = i; st.zoom = 1; st.sel = null;
+    const it = item(); if (it) { st.cx = it.W / 2; st.cy = it.H / 2; }
+    renderRegions(); renderInfo(); renderQueue(); clearResults();
+    if (typeof syncRatio === "function") syncRatio();
+    recompute();
+  }
+  function removeItem(i) {
+    if (st.busy) return;
+    const it = st.items[i]; if (!it) return;
+    URL.revokeObjectURL(it.img._url);
+    st.items.splice(i, 1);
+    if (!st.items.length) { st.cur = -1; renderRegions(); renderInfo(); renderQueue(); clearResults(); recompute(); setStatus("圖片都移除了，請重新選擇圖片。"); return; }
+    if (i < st.cur) { st.cur--; renderQueue(); renderInfo(); return; }
+    if (i === st.cur) selectItem(Math.min(i, st.items.length - 1)); else renderQueue();
+  }
+
+  function renderInfo() {
+    const it = item();
+    if (!it) { $("info").innerHTML = ""; $("dims").textContent = ""; return; }
+    const rows = [
+      ["檔名", esc(it.fileName) + (it.sample ? '<span class="badge">範例</span>' : "")],
+      ["原始尺寸", `<span class="num">${it.W} × ${it.H}</span> px`],
+      ["格式 / 大小", `${esc(it.type)}　<span class="num">${fmtBytes(it.size)}</span>`],
+    ];
+    $("info").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    $("dims").textContent = `原圖 ${it.W} × ${it.H} px`;
+  }
+  function renderQueue() {
+    const q = $("queue"), n = st.items.length;
+    q.hidden = n < 2;
+    $("batchRow").hidden = n < 2; $("batchN").textContent = n;
+    if (n < 2) { q.innerHTML = ""; return; }
+    q.innerHTML = st.items.map((it, i) =>
+      `<div class="q-item${i === st.cur ? " on" : ""}"><button type="button" class="q-pick" data-pick="${i}" aria-label="切換到 ${esc(it.fileName)}"><img src="${it.img._url}" alt=""><span>${i + 1}. ${esc(it.name)}</span></button>` +
+      `<button type="button" class="q-del" data-rm="${i}" aria-label="移除 ${esc(it.fileName)}">×</button></div>`).join("");
+  }
+  $("queue").addEventListener("click", (e) => {
+    if (st.busy) return;
+    const rm = e.target.closest("[data-rm]"); if (rm) { removeItem(+rm.dataset.rm); return; }
+    const p = e.target.closest("[data-pick]"); if (p && +p.dataset.pick !== st.cur) selectItem(+p.dataset.pick);
+  });
+
+  $("file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+  const pick = $("pick");
+  ["dragenter", "dragover"].forEach((t) => pick.addEventListener(t, (e) => { e.preventDefault(); pick.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach((t) => pick.addEventListener(t, () => pick.classList.remove("drag")));
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer) addFiles(e.dataTransfer.files); });
+
+  // 範例圖片（讓第一次打開就看得到效果）
+  function makeSample() {
+    const c = document.createElement("canvas"); c.width = 1600; c.height = 1200;
+    const g = c.getContext("2d");
+    const sky = g.createLinearGradient(0, 0, 0, 1200);
+    sky.addColorStop(0, "#9fd3e6"); sky.addColorStop(0.6, "#f6e1c3"); sky.addColorStop(1, "#f2c79a");
+    g.fillStyle = sky; g.fillRect(0, 0, 1600, 1200);
+    g.fillStyle = "#f7b04c"; g.beginPath(); g.arc(1180, 360, 120, 0, Math.PI * 2); g.fill();
+    const hill = (y, col, amp, ph) => {
+      g.fillStyle = col; g.beginPath(); g.moveTo(0, 1200);
+      for (let x = 0; x <= 1600; x += 20) g.lineTo(x, y + Math.sin(x / 260 + ph) * amp + Math.sin(x / 90 + ph * 2) * amp * 0.2);
+      g.lineTo(1600, 1200); g.closePath(); g.fill();
+    };
+    hill(760, "#6f9f7f", 60, 0.4); hill(880, "#3f7a5c", 45, 1.9); hill(1010, "#1f5b46", 35, 3.1);
+    g.fillStyle = "rgba(20,34,28,.85)"; g.font = "bold 64px sans-serif"; g.fillText("範例圖片", 80, 150);
+    g.font = "40px monospace"; g.fillText("1600 × 1200 px", 80, 210);
+    return new Promise((r) => c.toBlob(r, "image/png"));
+  }
+
+  // ---------- 分割計算 ----------
+  const mode = () => document.querySelector('input[name="mode"]:checked').value;
+  const autoDir = () => document.querySelector('input[name="dir"]:checked').value;
+
+  function equalBounds(total, n) { const b = []; for (let i = 0; i <= n; i++) b.push(Math.floor(i * total / n)); return [...new Set(b)]; }
+  function parseSizes(text, what) {
+    const parts = String(text || "").split(/[,，、;；\s]+/).filter(Boolean);
+    if (!parts.length) throw new Error("請輸入" + what);
+    return parts.map((p) => { const v = Number(p); if (!Number.isInteger(v) || v <= 0) throw new Error(`${what}「${p}」不是有效的正整數`); return v; });
+  }
+  function sizeBounds(total, sizes, keep) {
+    const b = [0]; let pos = 0, i = 0;
+    while (pos < total) {
+      const sz = sizes[Math.min(i, sizes.length - 1)], len = Math.min(sz, total - pos);
+      if (len < sz && !keep && b.length > 1) break;
+      pos += len; b.push(pos); i++;
+      if (b.length > MAX_TILES + 1) throw new Error("分割數量過多，請加大每塊尺寸");
+    }
+    return b;
+  }
+
+  // 長圖分析：每一列（或每一欄）的顏色差異範圍，差異小 = 空白
+  function profile(it, dir) {
+    if (it.ana[dir]) return it.ana[dir];
+    const along = dir === "v" ? it.H : it.W, across = dir === "v" ? it.W : it.H;
+    const nA = Math.min(across, 384);
+    const nL = Math.max(1, Math.min(along, Math.floor(8e6 / nA)));
+    const c = document.createElement("canvas");
+    if (dir === "v") { c.width = nA; c.height = nL; } else { c.width = nL; c.height = nA; }
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(it.img, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    c.width = c.height = 0;
+    const range = new Uint8Array(nL);
+    for (let l = 0; l < nL; l++) {
+      let r0 = 255, r1 = 0, g0 = 255, g1 = 0, b0 = 255, b1 = 0, a0 = 255, a1 = 0;
+      for (let a = 0; a < nA; a++) {
+        const p = dir === "v" ? (l * nA + a) * 4 : (a * nL + l) * 4;
+        const R = d[p], G = d[p + 1], B = d[p + 2], A = d[p + 3];
+        if (R < r0) r0 = R; if (R > r1) r1 = R;
+        if (G < g0) g0 = G; if (G > g1) g1 = G;
+        if (B < b0) b0 = B; if (B > b1) b1 = B;
+        if (A < a0) a0 = A; if (A > a1) a1 = A;
+      }
+      range[l] = Math.max(r1 - r0, g1 - g0, b1 - b0, a1 - a0);
+    }
+    return (it.ana[dir] = { range, n: nL, k: nL / along, along });
+  }
+  const blankAt = (pr, pos, tol) => pr.range[Math.min(pr.n - 1, Math.floor(pos * pr.k))] <= tol;
+
+  function autoBounds(it) {
+    const dir = autoDir(), tol = num("tol", 10, 0, 255);
+    const minGap = num("minGap", 8, 1, 1e6), minSeg = num("minSeg", 200, 1, 1e7), maxSeg = num("maxSeg", 0, 0, 1e7);
+    const pr = profile(it, dir), L = pr.along;
+    const cuts = []; let s = -1;
+    for (let i = 0; i <= pr.n; i++) {
+      const b = i < pr.n && pr.range[i] <= tol;
+      if (b && s < 0) s = i;
+      if (!b && s >= 0) {
+        const a0 = s / pr.k, a1 = i / pr.k; s = -1;
+        if (a0 > 0 && a1 < L && a1 - a0 >= minGap) cuts.push(Math.round((a0 + a1) / 2));
+      }
+    }
+    const b = [0];
+    for (const c of cuts) if (c - b[b.length - 1] >= minSeg) b.push(c);
+    if (b.length > 1 && L - b[b.length - 1] < minSeg) b.pop();
+    b.push(L);
+    if (maxSeg > 0) {
+      const out = [0];
+      for (let i = 1; i < b.length; i++) {
+        const a = b[i - 1], len = b[i] - a, k = Math.ceil(len / maxSeg);
+        for (let j = 1; j < k; j++) out.push(a + Math.round(len * j / k));
+        out.push(b[i]);
+        if (out.length > MAX_TILES + 1) throw new Error("分割數量過多，請加大「每張最多」");
+      }
+      return out;
+    }
+    return b;
+  }
+
+  function baseBounds(it, m) {
+    if (m === "equal") {
+      const c = clamp(parseInt($("cols").value, 10) || 1, 1, 70), r = clamp(parseInt($("rows").value, 10) || 1, 1, 70);
+      return { xb: equalBounds(it.W, c), yb: equalBounds(it.H, r) };
+    }
+    if (m === "size") {
+      const keep = $("keep").checked;
+      if (st.ratio) { const { w, h } = ratioSize(it, st.ratio.r); return { xb: sizeBounds(it.W, [w], keep), yb: sizeBounds(it.H, [h], keep) }; }
+      return { xb: sizeBounds(it.W, parseSizes($("sw").value, "寬度"), keep), yb: sizeBounds(it.H, parseSizes($("sh").value, "高度"), keep) };
+    }
+    const b = autoBounds(it);
+    return autoDir() === "v" ? { xb: [0, it.W], yb: b } : { xb: b, yb: [0, it.H] };
+  }
+
+  function gridTiles(it, m) {
+    const src = it.manual && it.manual.mode === m ? it.manual : baseBounds(it, m);
+    const xb = src.xb, yb = src.yb, nc = xb.length - 1, nr = yb.length - 1;
+    if (nc * nr > MAX_TILES) throw new Error(`分割數量過多（${nc * nr} 張，上限 ${MAX_TILES}）`);
+    const ov = num("overlap", 0, 0, 100000);
+    const trim = m === "auto" && $("trim").checked;
+    const dir = autoDir(), tol = num("tol", 10, 0, 255), pr = trim ? profile(it, dir) : null;
+    const xEnd = xb[nc], yEnd = yb[nr], single = nc === 1 || nr === 1;
+    const tiles = []; let idx = 1;
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+      let x0 = xb[c], x1 = xb[c + 1], y0 = yb[r], y1 = yb[r + 1];
+      if (ov) { if (c < nc - 1) x1 = Math.min(xEnd, x1 + ov); if (r < nr - 1) y1 = Math.min(yEnd, y1 + ov); }
+      if (trim) {
+        if (dir === "v") { while (y0 < y1 && blankAt(pr, y0, tol)) y0++; while (y1 > y0 && blankAt(pr, y1 - 1, tol)) y1--; }
+        else { while (x0 < x1 && blankAt(pr, x0, tol)) x0++; while (x1 > x0 && blankAt(pr, x1 - 1, tol)) x1--; }
+      }
+      if (x1 > x0 && y1 > y0) {
+        tiles.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, name: single ? pad(idx, 3) : `r${pad(r + 1, 2)}_c${pad(c + 1, 2)}`, index: idx });
+        idx++;
+      }
+    }
+    return { tiles, xb, yb };
+  }
+  function customTiles(it) {
+    if (!it.regions.length) throw new Error("尚未新增區塊：按「新增區塊」或在預覽圖上拖曳框選");
+    const out = [];
+    it.regions.forEach((r, i) => {
+      const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y), x1 = Math.min(it.W, r.x + r.w), y1 = Math.min(it.H, r.y + r.h);
+      r.bad = !(x1 > x0 && y1 > y0) || !(r.w > 0 && r.h > 0);
+      if (!r.bad) out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, name: pad(i + 1, 3), index: out.length + 1, region: i });
+    });
+    return out;
+  }
+  function computeTiles(it, m = mode()) {
+    if (m === "custom") return { tiles: customTiles(it), xb: null, yb: null };
+    return gridTiles(it, m);
+  }
+
+  function recompute() {
+    const sum = $("summary"), it = item(), m = mode();
+    sum.classList.remove("err");
+    if (!it) { st.tiles = []; st.bounds = null; sum.textContent = "請先載入圖片"; }
+    else {
+      try {
+        const res = computeTiles(it, m);
+        st.tiles = res.tiles; st.bounds = res.xb ? { xb: res.xb, yb: res.yb } : null;
+        if (m === "custom") document.querySelectorAll(".region[data-i]").forEach((el) => el.classList.toggle("bad", !!(it.regions[+el.dataset.i] || {}).bad));
+        const groups = new Map();
+        st.tiles.forEach((t) => { const k = `${t.w}×${t.h}`; groups.set(k, (groups.get(k) || 0) + 1); });
+        const list = [...groups.entries()].sort((a, b) => b[1] - a[1]);
+        let html = st.tiles.length
+          ? `共 ${st.tiles.length} 張：` + list.slice(0, 4).map(([k, n]) => `${k}px × ${n}`).join("、") + (list.length > 4 ? ` 等 ${list.length} 種尺寸` : "")
+          : "目前沒有有效的區塊";
+        const notes = [];
+        if (it.manual && it.manual.mode === m) notes.push("已手動調整分割線，按「重設」可回到自動計算的位置。");
+        if (m === "auto" && st.tiles.length <= 1) notes.push("沒找到可以下刀的空白：試著調高容許色差、調低「空白至少幾 px」或「每張至少 px」。");
+        if (notes.length) html += notes.map((n) => `<small>${n}</small>`).join("");
+        sum.innerHTML = html;
+      } catch (e) {
+        st.tiles = []; st.bounds = null; sum.textContent = e.message; sum.classList.add("err");
+      }
+    }
+    validateSel();
+    drawPreview();
+    updateButtons();
+    updateTools();
+    resetPrepared();
+  }
+
+  function validateSel() {
+    const s = st.sel, it = item();
+    if (!s || !it) { st.sel = null; return; }
+    if (s.type === "r") { if (mode() !== "custom" || !it.regions[s.i]) st.sel = null; return; }
+    const arr = st.bounds && (s.type === "x" ? st.bounds.xb : st.bounds.yb);
+    if (!arr || mode() === "custom" || s.i < 1 || s.i > arr.length - 2) st.sel = null;
+  }
+
+  function updateButtons() {
+    const ok = !!item() && st.tiles.length > 0 && !st.busy;
+    $("cut").disabled = !ok;
+    $("dlZip").disabled = !ok;
+    $("dlZip2").disabled = !ok || !st.cutDone;
+    $("saveEach").disabled = !ok || !st.cutDone;
+  }
+
+  // ---------- 復原 ----------
+  const snap = (it) => JSON.stringify({ regions: it.regions, manual: it.manual });
+  function pushHist(it = item()) { if (!it) return; it.hist.push(snap(it)); if (it.hist.length > 100) it.hist.shift(); updateTools(); }
+  function undo() {
+    const it = item(); if (!it || !it.hist.length || st.busy) return;
+    const s = JSON.parse(it.hist.pop());
+    it.regions = s.regions; it.manual = s.manual; st.sel = null;
+    renderRegions(); recompute();
+    setStatus("已復原上一步。");
+  }
+
+  // ---------- 分割線微調 ----------
+  function ensureManual(it) {
+    const m = mode();
+    if (!(it.manual && it.manual.mode === m)) it.manual = { mode: m, xb: [...st.bounds.xb], yb: [...st.bounds.yb] };
+    return it.manual;
+  }
+  function addLine(axis) {
+    const it = item(); if (!it || !st.bounds || st.busy) return;
+    const cur = axis === "x" ? st.bounds.xb : st.bounds.yb;
+    let best = -1, len = 0;
+    for (let i = 1; i < cur.length; i++) if (cur[i] - cur[i - 1] > len) { len = cur[i] - cur[i - 1]; best = i; }
+    if (best < 0 || len < 2) return;
+    pushHist(it);
+    const m = ensureManual(it), arr = axis === "x" ? m.xb : m.yb;
+    const pos = Math.round((arr[best - 1] + arr[best]) / 2);
+    arr.splice(best, 0, pos);
+    st.sel = { type: axis, i: best };
+    recompute();
+  }
+  function deleteSelected() {
+    const it = item(), s = st.sel; if (!it || !s || st.busy) return;
+    pushHist(it);
+    if (s.type === "r") { it.regions.splice(s.i, 1); st.sel = null; renderRegions(); recompute(); return; }
+    const m = ensureManual(it), arr = s.type === "x" ? m.xb : m.yb;
+    if (s.i >= 1 && s.i <= arr.length - 2) arr.splice(s.i, 1);
+    st.sel = null; recompute();
+  }
+  function moveLine(axis, i, pos) {
+    const m = ensureManual(item()), arr = axis === "x" ? m.xb : m.yb;
+    if (i < 1 || i > arr.length - 2) return;
+    arr[i] = clamp(Math.round(pos), arr[i - 1] + 1, arr[i + 1] - 1);
+  }
+  function updateTools() {
+    const it = item(), m = mode(), grid = m !== "custom";
+    $("p-common").hidden = !grid;
+    $("lineTools").hidden = !grid || !it || !st.bounds;
+    const s = st.sel, lineSel = s && (s.type === "x" || s.type === "y");
+    $("delLine").disabled = !lineSel || st.busy;
+    $("resetLines").disabled = !(it && it.manual && it.manual.mode === m) || st.busy;
+    $("addH").disabled = $("addV").disabled = !st.bounds || st.busy;
+    $("linePosRow").hidden = !lineSel;
+    if (lineSel && st.bounds) {
+      const arr = s.type === "x" ? st.bounds.xb : st.bounds.yb;
+      $("linePosLabel").textContent = s.type === "x" ? `選取的直線：X 位置 px（${arr[s.i - 1] + 1}～${arr[s.i + 1] - 1}）` : `選取的橫線：Y 位置 px（${arr[s.i - 1] + 1}～${arr[s.i + 1] - 1}）`;
+      if (document.activeElement !== $("linePos")) $("linePos").value = arr[s.i];
+    }
+    $("undo").disabled = !it || !it.hist.length || st.busy;
+    ["zIn", "zOut", "zFit"].forEach((id) => { $(id).disabled = !it; });
+    $("zLabel").textContent = Math.round(st.zoom * 100) + "%";
+  }
+  $("addH").addEventListener("click", () => addLine("y"));
+  $("addV").addEventListener("click", () => addLine("x"));
+  $("delLine").addEventListener("click", deleteSelected);
+  $("resetLines").addEventListener("click", () => { const it = item(); if (!it || !it.manual) return; pushHist(it); it.manual = null; st.sel = null; recompute(); setStatus("分割線已重設。"); });
+  $("linePos").addEventListener("change", () => {
+    const s = st.sel, it = item(); if (!s || s.type === "r" || !it) return;
+    pushHist(it); moveLine(s.type, s.i, parseInt($("linePos").value, 10) || 0); recompute();
+  });
+  $("undo").addEventListener("click", undo);
+
+  // ---------- 預覽（切割墊 + 像素尺規 + 縮放） ----------
+  const pv = $("preview");
+  const RULER = 22;
+  let view = null;
+
+  function layoutView(cssW, cssH) {
+    const it = item(); if (!it) return null;
+    const areaX = RULER + 8, areaY = RULER + 8, aw = cssW - RULER - 16, ah = cssH - RULER - 16;
+    const s0 = Math.min(aw / it.W, ah / it.H), s = s0 * st.zoom;
+    clampView(it, aw, ah, s);
+    const x = areaX + aw / 2 - st.cx * s, y = areaY + ah / 2 - st.cy * s;
+    return { x, y, s, s0, w: it.W * s, h: it.H * s, aw, ah, areaX, areaY, cssW, cssH };
+  }
+  function clampView(it, aw, ah, s) {
+    const hw = aw / 2 / s, hh = ah / 2 / s;
+    st.cx = it.W * s <= aw ? it.W / 2 : clamp(st.cx, hw, it.W - hw);
+    st.cy = it.H * s <= ah ? it.H / 2 : clamp(st.cy, hh, it.H - hh);
+  }
+  const maxZoom = () => view ? Math.max(1, 24 / view.s0) : 1;
+  function zoomAt(px, py, z) {
+    if (!view || !item()) return;
+    const ix = (px - view.x) / view.s, iy = (py - view.y) / view.s;
+    st.zoom = clamp(z, 1, maxZoom());
+    const s = view.s0 * st.zoom;
+    st.cx = (view.areaX + view.aw / 2 - (px - ix * s)) / s;
+    st.cy = (view.areaY + view.ah / 2 - (py - iy * s)) / s;
+    drawPreview(); updateTools();
+  }
+  $("zIn").addEventListener("click", () => view && zoomAt(view.areaX + view.aw / 2, view.areaY + view.ah / 2, st.zoom * 1.6));
+  $("zOut").addEventListener("click", () => view && zoomAt(view.areaX + view.aw / 2, view.areaY + view.ah / 2, st.zoom / 1.6));
+  $("zFit").addEventListener("click", () => { st.zoom = 1; drawPreview(); updateTools(); });
+
+  function drawPreview() {
+    const box = pv.parentElement.getBoundingClientRect();
+    const it = item();
+    const cssW = Math.max(200, Math.floor(box.width));
+    const maxH = Math.max(240, Math.min(window.innerHeight * 0.62, 720));
+    const aspect = it ? it.H / it.W : 0.75;
+    const cssH = Math.round(Math.min(maxH, (cssW - RULER - 16) * aspect + RULER + 16));
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    pv.width = Math.round(cssW * dpr); pv.height = Math.round(cssH * dpr);
+    pv.style.height = cssH + "px";
+    const g = pv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const mat = css("--mat"), line = css("--mat-line"), ink = css("--mat-ink"), blade = css("--blade"), fontNum = css("--font-num");
+    g.fillStyle = mat; g.fillRect(0, 0, cssW, cssH);
+    g.strokeStyle = line; g.lineWidth = 1;
+    for (let x = 0.5; x < cssW; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, cssH); g.stroke(); }
+    for (let y = 0.5; y < cssH; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(cssW, y); g.stroke(); }
+
+    view = layoutView(cssW, cssH);
+    if (!it || !view) return;
+    const { x, y, s } = view;
+    const W = it.W, H = it.H;
+    const vx0 = clamp((RULER - x) / s, 0, W), vy0 = clamp((RULER - y) / s, 0, H);
+    const vx1 = clamp((cssW - x) / s, 0, W), vy1 = clamp((cssH - y) / s, 0, H);
+    const m = mode();
+
+    g.save();
+    g.beginPath(); g.rect(RULER, RULER, cssW - RULER, cssH - RULER); g.clip();
+    if (vx1 > vx0 && vy1 > vy0) {
+      g.fillStyle = "#fff"; g.fillRect(x + vx0 * s, y + vy0 * s, (vx1 - vx0) * s, (vy1 - vy0) * s);
+      g.imageSmoothingEnabled = s < 2; g.imageSmoothingQuality = "high";
+      g.drawImage(it.img, vx0, vy0, vx1 - vx0, vy1 - vy0, x + vx0 * s, y + vy0 * s, (vx1 - vx0) * s, (vy1 - vy0) * s);
+    }
+
+    // 區塊
+    const n = st.tiles.length;
+    const visible = (t) => t.x + t.w >= vx0 && t.x <= vx1 && t.y + t.h >= vy0 && t.y <= vy1;
+    st.tiles.forEach((t, i) => {
+      if (!visible(t)) return;
+      const rx = x + t.x * s, ry = y + t.y * s, rw = t.w * s, rh = t.h * s;
+      if (n <= 2000) { g.fillStyle = i % 2 ? "rgba(224,130,42,.16)" : "rgba(40,170,130,.14)"; g.fillRect(rx, ry, rw, rh); }
+      g.lineWidth = 1.5; g.strokeStyle = "rgba(0,0,0,.45)"; g.strokeRect(rx, ry, rw, rh);
+      g.lineWidth = 1; g.strokeStyle = blade; g.setLineDash([6, 4]); g.strokeRect(rx + .5, ry + .5, rw - 1, rh - 1); g.setLineDash([]);
+    });
+
+    // 可拖曳的分割線
+    if (m !== "custom" && st.bounds) {
+      const { xb, yb } = st.bounds;
+      const drawLine = (axis, i) => {
+        const on = st.sel && st.sel.type === axis && st.sel.i === i;
+        g.strokeStyle = on ? "#ffd84a" : "rgba(255,255,255,.55)"; g.lineWidth = on ? 2.5 : 1;
+        g.beginPath();
+        if (axis === "x") { const sx = Math.round(x + xb[i] * s) + .5; g.moveTo(sx, y + yb[0] * s); g.lineTo(sx, y + yb[yb.length - 1] * s); }
+        else { const sy = Math.round(y + yb[i] * s) + .5; g.moveTo(x + xb[0] * s, sy); g.lineTo(x + xb[xb.length - 1] * s, sy); }
+        g.stroke();
+      };
+      for (let i = 1; i < xb.length - 1; i++) if (xb[i] >= vx0 && xb[i] <= vx1) drawLine("x", i);
+      for (let i = 1; i < yb.length - 1; i++) if (yb[i] >= vy0 && yb[i] <= vy1) drawLine("y", i);
+    }
+
+    // 編號
+    g.font = "bold 11px " + fontNum; g.textAlign = "left"; g.textBaseline = "top";
+    st.tiles.forEach((t) => {
+      if (!visible(t)) return;
+      const rx = Math.max(x + t.x * s, RULER), ry = Math.max(y + t.y * s, RULER);
+      if (t.w * s < 24 || t.h * s < 18) return;
+      const label = String(t.index), tw = g.measureText(label).width + 8;
+      g.fillStyle = "rgba(10,20,15,.78)"; g.fillRect(rx + 3, ry + 3, tw, 16);
+      g.fillStyle = "#fff"; g.fillText(label, rx + 7, ry + 5);
+    });
+
+    // 自訂區塊：選取框與四角把手
+    if (m === "custom" && st.sel && st.sel.type === "r" && it.regions[st.sel.i]) {
+      const r = it.regions[st.sel.i];
+      const rx = x + r.x * s, ry = y + r.y * s, rw = r.w * s, rh = r.h * s;
+      g.strokeStyle = "#ffd84a"; g.lineWidth = 2; g.strokeRect(rx, ry, rw, rh);
+      g.fillStyle = "#ffd84a"; g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 1;
+      [[rx, ry], [rx + rw, ry], [rx, ry + rh], [rx + rw, ry + rh]].forEach(([hx, hy]) => { g.fillRect(hx - 6, hy - 6, 12, 12); g.strokeRect(hx - 6, hy - 6, 12, 12); });
+      g.font = "bold 12px " + fontNum; g.fillStyle = "#ffd84a";
+      g.fillText(`${r.w} × ${r.h}`, clamp(rx, RULER + 2, cssW - 90), clamp(ry + rh + 8, RULER + 2, cssH - 16));
+    }
+
+    if (drag && drag.kind === "draw" && drag.moved) {
+      const r = dragRect();
+      g.fillStyle = "rgba(255,220,80,.22)"; g.fillRect(x + r.x * s, y + r.y * s, r.w * s, r.h * s);
+      g.strokeStyle = "#ffd84a"; g.lineWidth = 2; g.setLineDash([6, 4]);
+      g.strokeRect(x + r.x * s, y + r.y * s, r.w * s, r.h * s); g.setLineDash([]);
+      g.fillStyle = "#ffd84a"; g.font = "bold 12px " + fontNum;
+      g.fillText(`${r.w} × ${r.h}`, Math.min(x + (r.x + r.w) * s + 4, cssW - 90), Math.min(y + (r.y + r.h) * s + 4, cssH - 16));
+    }
+    g.restore();
+
+    // 尺規底色
+    g.fillStyle = mat; g.globalAlpha = 0.92; g.fillRect(0, 0, cssW, RULER); g.fillRect(0, 0, RULER, cssH); g.globalAlpha = 1;
+    g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = 1; g.font = "10px " + fontNum;
+    const step = niceStep(70 / s);
+    g.textBaseline = "top"; g.textAlign = "center";
+    for (let px = Math.floor(vx0 / step) * step; px <= vx1; px += step) {
+      const sx = Math.round(x + px * s) + 0.5;
+      if (sx < RULER) continue;
+      g.beginPath(); g.moveTo(sx, RULER - 6); g.lineTo(sx, RULER); g.stroke();
+      if (sx < cssW - 14) g.fillText(String(px), sx, 4);
+      for (let k = 1; k < 5; k++) { const v = px + step * k / 5; if (v > vx1) break; const mx = Math.round(x + v * s) + 0.5; g.beginPath(); g.moveTo(mx, RULER - 3); g.lineTo(mx, RULER); g.stroke(); }
+    }
+    const stepY = niceStep(50 / s);
+    for (let py = Math.floor(vy0 / stepY) * stepY; py <= vy1; py += stepY) {
+      const sy = Math.round(y + py * s) + 0.5;
+      if (sy < RULER) continue;
+      g.beginPath(); g.moveTo(RULER - 6, sy); g.lineTo(RULER, sy); g.stroke();
+      g.save(); g.translate(9, sy); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText(String(py), 0, 0); g.restore();
+    }
+    // 尺規上的分割線把手（小三角形）
+    if (m !== "custom" && st.bounds) {
+      const { xb, yb } = st.bounds;
+      for (let i = 1; i < xb.length - 1; i++) {
+        const sx = x + xb[i] * s; if (sx < RULER || sx > cssW) continue;
+        const on = st.sel && st.sel.type === "x" && st.sel.i === i;
+        g.fillStyle = on ? "#ffd84a" : blade; g.beginPath(); g.moveTo(sx - 6, RULER - 10); g.lineTo(sx + 6, RULER - 10); g.lineTo(sx, RULER); g.closePath(); g.fill();
+      }
+      for (let i = 1; i < yb.length - 1; i++) {
+        const sy = y + yb[i] * s; if (sy < RULER || sy > cssH) continue;
+        const on = st.sel && st.sel.type === "y" && st.sel.i === i;
+        g.fillStyle = on ? "#ffd84a" : blade; g.beginPath(); g.moveTo(RULER - 10, sy - 6); g.lineTo(RULER - 10, sy + 6); g.lineTo(RULER, sy); g.closePath(); g.fill();
+      }
+    }
+    g.fillStyle = mat; g.fillRect(0, 0, RULER, RULER);
+  }
+  function niceStep(raw) {
+    const p = Math.pow(10, Math.floor(Math.log10(Math.max(1, raw))));
+    for (const m of [1, 2, 5, 10]) if (p * m >= raw) return p * m;
+    return p * 10;
+  }
+
+  // ---------- 預覽上的手勢 ----------
+  const ptrs = new Map();
+  let drag = null, gest = null;
+  const local = (e) => { const r = pv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const toImg = (p) => ({ x: (p.x - view.x) / view.s, y: (p.y - view.y) / view.s });
+  const clampImg = (q, it) => ({ x: clamp(Math.round(q.x), 0, it.W), y: clamp(Math.round(q.y), 0, it.H) });
+  function dragRect() {
+    return { x: Math.min(drag.a.x, drag.b.x), y: Math.min(drag.a.y, drag.b.y), w: Math.abs(drag.a.x - drag.b.x), h: Math.abs(drag.a.y - drag.b.y) };
+  }
+  function hitLine(p, tol) {
+    if (!st.bounds || mode() === "custom") return null;
+    const { xb, yb } = st.bounds, { x, y, s } = view;
+    let best = null, bd = tol;
+    const inY = p.y >= Math.min(RULER - 12, y) && p.y <= y + yb[yb.length - 1] * s + 4;
+    const inX = p.x >= Math.min(RULER - 12, x) && p.x <= x + xb[xb.length - 1] * s + 4;
+    if (inY) for (let i = 1; i < xb.length - 1; i++) { const d = Math.abs(p.x - (x + xb[i] * s)); if (d < bd) { bd = d; best = { type: "x", i }; } }
+    if (inX) for (let i = 1; i < yb.length - 1; i++) { const d = Math.abs(p.y - (y + yb[i] * s)); if (d < bd) { bd = d; best = { type: "y", i }; } }
+    return best;
+  }
+  function hitRegion(p, it, tol) {
+    const { x, y, s } = view;
+    const order = it.regions.map((_, i) => i).reverse();
+    if (st.sel && st.sel.type === "r") { order.splice(order.indexOf(st.sel.i), 1); order.unshift(st.sel.i); }
+    for (const i of order) {
+      const r = it.regions[i]; if (!r) continue;
+      const L = x + r.x * s, T = y + r.y * s, R = L + r.w * s, B = T + r.h * s;
+      const corners = { nw: [L, T], ne: [R, T], sw: [L, B], se: [R, B] };
+      for (const k in corners) if (Math.abs(p.x - corners[k][0]) <= tol && Math.abs(p.y - corners[k][1]) <= tol) return { i, corner: k };
+    }
+    for (const i of order) {
+      const r = it.regions[i]; if (!r) continue;
+      const L = x + r.x * s, T = y + r.y * s;
+      if (p.x >= L && p.x <= L + r.w * s && p.y >= T && p.y <= T + r.h * s) return { i, corner: null };
+    }
+    return null;
+  }
+
+  pv.addEventListener("pointerdown", (e) => {
+    const it = item();
+    if (!it || st.busy || !view) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    try { pv.setPointerCapture(e.pointerId); } catch (_) {}
+    const p = local(e);
+    ptrs.set(e.pointerId, p);
+    if (ptrs.size === 2) {
+      // 雙指：放大縮小 + 平移
+      if (drag && drag.kind === "draw") drag = null;
+      if (drag && drag.changed) recompute();
+      drag = null;
+      const [a, b] = [...ptrs.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      gest = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: st.zoom, ip: toImg(mid) };
+      return;
+    }
+    if (ptrs.size > 2) return;
+    const touch = e.pointerType !== "mouse";
+    const tol = touch ? 16 : 8;
+    const ip = toImg(p);
+    if (mode() === "custom") {
+      const h = hitRegion(p, it, touch ? 18 : 9);
+      if (h) {
+        st.sel = { type: "r", i: h.i }; highlightRegionRow();
+        drag = { kind: h.corner ? "resize" : "move", corner: h.corner, i: h.i, p0: p, ip0: ip, orig: { ...it.regions[h.i] }, moved: false, changed: false };
+      } else {
+        drag = { kind: "draw", a: clampImg(ip, it), b: clampImg(ip, it), p0: p, moved: false };
+      }
+      drawPreview(); updateTools();
+      return;
+    }
+    const hl = hitLine(p, tol);
+    if (hl) { st.sel = hl; drag = { kind: "line", line: hl, p0: p, moved: false, changed: false }; drawPreview(); updateTools(); return; }
+    drag = { kind: "pan", p0: p, last: p, moved: false };
+  });
+
+  pv.addEventListener("pointermove", (e) => {
+    const it = item();
+    if (!it || !view) return;
+    const p = local(e);
+    if (e.pointerType === "mouse") {
+      const q = toImg(p);
+      $("cursor").textContent = q.x >= 0 && q.y >= 0 && q.x <= it.W && q.y <= it.H ? `X ${Math.round(q.x)}  Y ${Math.round(q.y)}` : "";
+      if (!drag) pv.style.cursor = mode() !== "custom" && hitLine(p, 8) ? (hitLine(p, 8).type === "x" ? "ew-resize" : "ns-resize") : "";
+    }
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, p);
+    if (gest && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const z = clamp(gest.z0 * Math.hypot(a.x - b.x, a.y - b.y) / gest.d0, 1, maxZoom());
+      st.zoom = z;
+      const s = view.s0 * z;
+      st.cx = (view.areaX + view.aw / 2 - (mid.x - gest.ip.x * s)) / s;
+      st.cy = (view.areaY + view.ah / 2 - (mid.y - gest.ip.y * s)) / s;
+      drawPreview(); updateTools();
+      return;
+    }
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(p.x - drag.p0.x, p.y - drag.p0.y) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    const q = toImg(p);
+    if (drag.kind === "pan") {
+      if (st.zoom > 1) { st.cx -= (p.x - drag.last.x) / view.s; st.cy -= (p.y - drag.last.y) / view.s; drawPreview(); }
+      drag.last = p;
+    } else if (drag.kind === "line") {
+      if (!drag.changed) { pushHist(it); ensureManual(it); drag.changed = true; }
+      moveLine(drag.line.type, drag.line.i, drag.line.type === "x" ? q.x : q.y);
+      recompute();
+    } else if (drag.kind === "draw") {
+      drag.b = clampImg(q, it); drawPreview();
+    } else if (drag.kind === "move" || drag.kind === "resize") {
+      if (!drag.changed) { pushHist(it); drag.changed = true; }
+      const r = it.regions[drag.i], o = drag.orig;
+      const dx = Math.round(q.x - drag.ip0.x), dy = Math.round(q.y - drag.ip0.y);
+      if (drag.kind === "move") {
+        r.x = clamp(o.x + dx, 0, Math.max(0, it.W - o.w)); r.y = clamp(o.y + dy, 0, Math.max(0, it.H - o.h));
+      } else {
+        let L = o.x, T = o.y, R = o.x + o.w, B = o.y + o.h;
+        const c = drag.corner, cx = clamp(Math.round(q.x), 0, it.W), cy = clamp(Math.round(q.y), 0, it.H);
+        if (c.includes("w")) L = cx; else R = cx;
+        if (c.includes("n")) T = cy; else B = cy;
+        r.x = Math.min(L, R); r.y = Math.min(T, B); r.w = Math.max(1, Math.abs(R - L)); r.h = Math.max(1, Math.abs(B - T));
+      }
+      updateRegionInputs(drag.i);
+      recompute();
+    }
+  });
+
+  function endPointer(e) {
+    const had = ptrs.delete(e.pointerId);
+    if (!had) return;
+    if (gest) { if (ptrs.size < 2) { gest = null; drag = null; } return; }
+    if (!drag) return;
+    const d = drag; drag = null;
+    const it = item(); if (!it) return;
+    if (d.kind === "draw") {
+      const r = { x: Math.min(d.a.x, d.b.x), y: Math.min(d.a.y, d.b.y), w: Math.abs(d.a.x - d.b.x), h: Math.abs(d.a.y - d.b.y) };
+      if (d.moved && r.w >= 2 && r.h >= 2) {
+        pushHist(it); it.regions.push(r); st.sel = { type: "r", i: it.regions.length - 1 };
+        renderRegions(); recompute(); return;
+      }
+      st.sel = null;
+    } else if ((d.kind === "pan" || d.kind === "line") && !d.moved && e.type === "pointerup") {
+      if (d.kind === "pan") {
+        st.sel = null;
+        const q = toImg(d.p0);
+        for (let i = st.tiles.length - 1; i >= 0; i--) {
+          const t = st.tiles[i];
+          if (q.x >= t.x && q.x < t.x + t.w && q.y >= t.y && q.y < t.y + t.h) { openViewer(i); break; }
+        }
+      }
+    }
+    drawPreview(); updateTools();
+  }
+  pv.addEventListener("pointerup", endPointer);
+  pv.addEventListener("pointercancel", endPointer);
+  pv.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") $("cursor").textContent = ""; });
+  pv.addEventListener("wheel", (e) => {
+    if (!item() || !view) return;
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, st.zoom * Math.exp(-e.deltaY * 0.01)); }
+    else if (st.zoom > 1) { e.preventDefault(); st.cx += e.deltaX / view.s; st.cy += e.deltaY / view.s; drawPreview(); }
+  }, { passive: false });
+  ["gesturestart", "gesturechange"].forEach((t) => pv.addEventListener(t, (e) => e.preventDefault()));
+  new ResizeObserver(() => drawPreview()).observe(pv.parentElement);
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawPreview);
+  new MutationObserver(drawPreview).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---------- 設定介面 ----------
+  function paramChanged() {
+    const it = item();
+    if (it && it.manual && it.manual.mode === mode()) { pushHist(it); it.manual = null; }
+    st.sel = null;
+    recompute();
+  }
+  [[2, 1], [1, 2], [2, 2], [3, 3], [4, 4], [1, 3], [1, 4]].forEach(([c, r]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip small"; b.textContent = `${c}×${r}`;
+    b.addEventListener("click", () => { $("cols").value = c; $("rows").value = r; paramChanged(); });
+    $("presets").appendChild(b);
+  });
+  // 社群比例：每張圖依自己的尺寸各自計算（批次時也正確）
+  function ratioSize(it, r) {
+    if (it.W / it.H > r) return { w: Math.max(1, Math.round(it.H * r)), h: it.H };
+    return { w: it.W, h: Math.max(1, Math.round(it.W / r)) };
+  }
+  function syncRatio() {
+    document.querySelectorAll("#ratios .chip").forEach((el, i) => el.setAttribute("aria-pressed", String(!!st.ratio && st.ratio === RATIOS[i])));
+    const it = item();
+    if (st.ratio && it) { const { w, h } = ratioSize(it, st.ratio.r); $("sw").value = w; $("sh").value = h; }
+  }
+  RATIOS.forEach((ra) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = ra.label;
+    b.addEventListener("click", () => {
+      if (!item()) return;
+      st.ratio = st.ratio === ra ? null : ra;
+      $("keep").checked = true;
+      syncRatio(); paramChanged();
+      if (st.ratio) setStatus(`已套用 ${ra.label}，每張圖會依自己的尺寸計算。想輸出成 IG 標準寬度，可在「輸出解析度」勾選「固定寬度」1080 px。`);
+    });
+    $("ratios").appendChild(b);
+  });
+  ["sw", "sh"].forEach((id) => $(id).addEventListener("input", () => { if (st.ratio) { st.ratio = null; syncRatio(); } }));
+  SCALES.forEach((sc, i) => {
+    const l = document.createElement("label");
+    l.className = "chip";
+    l.innerHTML = `<input type="checkbox" id="sc${i}" ${sc.f === 1 ? "checked" : ""}>${sc.label}`;
+    $("scales").appendChild(l);
+  });
+  function onMode() {
+    const m = mode();
+    $("p-equal").hidden = m !== "equal"; $("p-size").hidden = m !== "size"; $("p-auto").hidden = m !== "auto"; $("p-custom").hidden = m !== "custom";
+    pv.classList.toggle("drawing", m === "custom");
+    $("stageHint").textContent = m === "custom" ? "空白處拖曳框出新區塊・雙指可縮放" : "拖曳分割線微調・點區塊看原始解析度・雙指可縮放";
+    st.sel = null;
+    recompute();
+  }
+  document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", onMode));
+  document.querySelectorAll('input[name="dir"]').forEach((r) => r.addEventListener("change", paramChanged));
+  ["cols", "rows", "sw", "sh", "minGap", "minSeg", "maxSeg", "overlap"].forEach((id) => $(id).addEventListener("input", paramChanged));
+  ["keep", "trim"].forEach((id) => $(id).addEventListener("change", paramChanged));
+  $("tol").addEventListener("input", () => { $("tolOut").textContent = $("tol").value; paramChanged(); });
+
+  function renderRegions() {
+    const box = $("regions"), it = item();
+    if (!it || !it.regions.length) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="region head"><span>#</span><span>X</span><span>Y</span><span>寬</span><span>高</span><span></span></div>` +
+      it.regions.map((r, i) => `<div class="region" data-i="${i}"><b>${i + 1}</b>` +
+        ["x", "y", "w", "h"].map((k) => `<input type="number" inputmode="numeric" id="rg${i}${k}" data-k="${k}" value="${r[k]}" aria-label="區塊 ${i + 1} ${k}">`).join("") +
+        `<button class="btn icon" type="button" data-del="${i}" aria-label="刪除區塊 ${i + 1}">×</button></div>`).join("");
+    highlightRegionRow();
+  }
+  function highlightRegionRow() {
+    document.querySelectorAll(".region[data-i]").forEach((el) => el.classList.toggle("sel", !!(st.sel && st.sel.type === "r" && st.sel.i === +el.dataset.i)));
+  }
+  function updateRegionInputs(i) {
+    const r = item().regions[i]; if (!r) return;
+    ["x", "y", "w", "h"].forEach((k) => { const el = $("rg" + i + k); if (el && document.activeElement !== el) el.value = r[k]; });
+  }
+  let editingRegions = false;
+  $("regions").addEventListener("focusin", (e) => {
+    if (e.target.dataset.k && !editingRegions) { editingRegions = true; pushHist(); }
+    const row = e.target.closest(".region[data-i]"); if (row) { st.sel = { type: "r", i: +row.dataset.i }; highlightRegionRow(); drawPreview(); }
+  });
+  $("regions").addEventListener("focusout", () => { editingRegions = false; });
+  $("regions").addEventListener("input", (e) => {
+    const row = e.target.closest(".region[data-i]"); if (!row || !e.target.dataset.k) return;
+    item().regions[+row.dataset.i][e.target.dataset.k] = parseInt(e.target.value, 10) || 0;
+    recompute();
+  });
+  $("regions").addEventListener("click", (e) => {
+    const d = e.target.closest("[data-del]"); if (!d) return;
+    pushHist(); item().regions.splice(+d.dataset.del, 1); st.sel = null; renderRegions(); recompute();
+  });
+  $("addRegion").addEventListener("click", () => {
+    const it = item(); if (!it) return;
+    pushHist(it);
+    it.regions.push({ x: 0, y: 0, w: Math.min(1080, it.W), h: Math.min(1080, it.H) });
+    st.sel = { type: "r", i: it.regions.length - 1 };
+    renderRegions(); recompute();
+  });
+  $("clearRegions").addEventListener("click", () => { const it = item(); if (!it || !it.regions.length) return; pushHist(it); it.regions = []; st.sel = null; renderRegions(); recompute(); });
+
+  function selectedScales() {
+    const list = SCALES.filter((_, i) => $("sc" + i).checked).map((s) => ({ ...s }));
+    if ($("customOn").checked) {
+      const p = clamp(parseInt($("customPct").value, 10) || 100, 1, 800);
+      if (!list.some((s) => !s.fixedW && Math.abs(s.f * 100 - p) < 0.01)) list.push({ f: p / 100, label: p + "%", folder: p === 100 ? "100%_原始" : p + "%", tag: p + "pct" });
+    }
+    if ($("fixOn").checked) {
+      const w = clamp(parseInt($("fixW").value, 10) || 1080, 1, 16000);
+      list.push({ fixedW: w, label: `寬 ${w}px`, folder: `寬${w}px`, tag: `w${w}` });
+    }
+    return list;
+  }
+  const fmt = () => document.querySelector('input[name="fmt"]:checked').value;
+  const quality = () => clamp(parseInt($("q").value, 10) || 95, 50, 100) / 100;
+  document.querySelectorAll('input[name="fmt"]').forEach((r) => r.addEventListener("change", () => { $("qRow").hidden = fmt() !== "jpg"; }));
+  $("q").addEventListener("input", () => { $("qOut").textContent = $("q").value; resetPrepared(); });
+
+  // ---------- 產生圖檔 ----------
+  async function renderTile(it, t, sc, format) {
+    const scale = sc.fixedW ? sc.fixedW / t.w : sc.f;
+    const nw = Math.max(1, Math.round(t.w * scale)), nh = Math.max(1, Math.round(t.h * scale));
+    if (nw * nh > MAX_CANVAS) throw Object.assign(new Error(`#${t.index} 輸出為 ${nw}×${nh}，超過手機畫布上限`), { skip: true });
+    const c = document.createElement("canvas"); c.width = nw; c.height = nh;
+    const g = c.getContext("2d");
+    if (format === "jpg") { g.fillStyle = "#fff"; g.fillRect(0, 0, nw, nh); }
+    if (nw === t.w && nh === t.h) g.imageSmoothingEnabled = false; // 1:1 原始像素複製
+    else { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; }
+    g.drawImage(it.img, t.x, t.y, t.w, t.h, 0, 0, nw, nh);
+    const blob = await new Promise((res) => c.toBlob(res, format === "jpg" ? "image/jpeg" : "image/png", format === "jpg" ? quality() : 1));
+    c.width = c.height = 0; // 釋放記憶體
+    if (!blob) throw new Error("產生圖檔失敗，圖片可能太大");
+    return blob;
+  }
+
+  const useAll = () => st.items.length > 1 && $("batchAll").checked;
+  function jobList() {
+    const scales = selectedScales(), sub = $("subDir").checked, f = fmt();
+    const ext = f === "jpg" ? ".jpg" : ".png";
+    const list = useAll() ? st.items : [item()];
+    const multi = list.length > 1;
+    const jobs = [], errs = [];
+    for (const it of list) {
+      let tiles;
+      if (it === item()) tiles = st.tiles;
+      else { try { tiles = computeTiles(it).tiles; } catch (e) { errs.push(`${it.name}：${e.message}`); continue; } }
+      tiles.forEach((t) => scales.forEach((sc) => {
+        const base = `${it.name}_${t.name}`;
+        const file = `${base}${scales.length > 1 ? "_" + sc.tag : ""}${ext}`;
+        let path = sub ? `${sc.folder}/${base}${ext}` : file;
+        if (multi) path = `${it.name}/${path}`;
+        jobs.push({ it, t, sc, path, file });
+      }));
+    }
+    return { jobs, scales, f, errs };
+  }
+
+  // ---------- ZIP（不壓縮，內容與圖檔完全相同） ----------
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  function buildZip(entries) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    const d = new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    let offset = 0;
+    for (const e of entries) {
+      const name = enc.encode(e.path), crc = crc32(e.data), size = e.data.length;
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(lh.buffer, name, e.data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+      ch.setUint16(10, 0, true); ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
+      ch.setUint32(20, size, true); ch.setUint32(24, size, true); ch.setUint16(28, name.length, true);
+      ch.setUint32(42, offset, true);
+      central.push(ch.buffer, name);
+      offset += 30 + name.length + size;
+    }
+    const cdSize = central.reduce((a, b) => a + b.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
+  }
+
+  function setBusy(b) {
+    st.busy = b;
+    document.querySelectorAll(".side input, .side button").forEach((el) => { el.disabled = b; });
+    updateButtons(); updateTools();
+  }
+
+  async function downloadZip() {
+    if (st.busy || !st.tiles.length) return;
+    const { jobs, scales, errs } = jobList();
+    if (!scales.length) { setStatus("請至少勾選一種輸出解析度。"); return; }
+    setBusy(true);
+    const entries = [], skipped = [...errs];
+    const many = new Set(jobs.map((j) => j.it)).size;
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        const j = jobs[i];
+        try {
+          const blob = await renderTile(j.it, j.t, j.sc, fmt());
+          entries.push({ path: j.path, data: new Uint8Array(await blob.arrayBuffer()) });
+        } catch (e) { if (e.skip) skipped.push(e.message); else throw e; }
+        setStatus(`正在產生 ${i + 1} / ${jobs.length}　${j.path}`, Math.round((i + 1) / jobs.length * 90));
+        if (i % 4 === 3) await tick();
+      }
+      if (!entries.length) { setStatus("沒有可輸出的檔案。" + (skipped[0] || ""), 0); return; }
+      setStatus("正在打包 ZIP…", 95);
+      const zip = buildZip(entries);
+      const zipName = `${many > 1 ? "圖片分割_" + many + "張" : item().name}_${stamp()}.zip`;
+      setStatus(`ZIP 已準備好（${entries.length} 個檔案，${fmtBytes(zip.size)}），請在提示中確認儲存。`, 100);
+      const r = await saveFile(zipName, zip);
+      if (r === "saved") setStatus(`已儲存 ${zipName}（${entries.length} 個檔案）` + (skipped.length ? `；略過 ${skipped.length} 項：${skipped[0]}` : ""), 100);
+      else if (r === "declined") setStatus("已取消儲存。需要時再按一次「下載全部 ZIP」。", 0);
+      else if (r === "rate") setStatus("已經有一個儲存提示開著，請先處理它再試一次。", 0);
+      else if (r === "too_large") setStatus("ZIP 太大無法儲存，請少選幾種解析度或改用逐張儲存。", 0);
+    } catch (e) {
+      setStatus("輸出失敗：" + e.message, 0);
+    } finally { setBusy(false); }
+  }
+
+  // 公開網站版（不在 Claude 裡）：用 iPhone 分享選單一次存全部到「照片」。
+  // 分享需要在點擊當下呼叫，所以先按一次準備檔案，再按一次開啟分享選單。
+  const canShareFiles = () => !window.claude && !!navigator.canShare;
+  let prepared = null;
+  function prepKey() {
+    try {
+      const { jobs } = jobList();
+      return JSON.stringify([jobs.map((j) => [j.file, j.t.x, j.t.y, j.t.w, j.t.h, j.sc.tag]), fmt(), quality()]);
+    } catch (e) { return ""; }
+  }
+  function resetPrepared() {
+    prepared = null;
+    if (canShareFiles()) $("saveEach").textContent = "存到照片";
+  }
+  async function shareToPhotos() {
+    if (prepared && prepared.key === prepKey()) {
+      try { await navigator.share({ files: prepared.files }); setStatus(`已開啟分享選單，選「儲存 ${prepared.files.length} 張影像」即可存進照片。`, 100); }
+      catch (e) { setStatus(e && e.name === "AbortError" ? "已取消。" : "這個瀏覽器無法分享這些檔案，請改用「下載全部 ZIP」。", 0); }
+      return;
+    }
+    const { jobs, scales } = jobList();
+    if (!scales.length) { setStatus("請至少勾選一種輸出解析度。"); return; }
+    setBusy(true);
+    const files = [];
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        try {
+          const blob = await renderTile(jobs[i].it, jobs[i].t, jobs[i].sc, fmt());
+          files.push(new File([blob], jobs[i].file, { type: blob.type }));
+        } catch (e) { if (!e.skip) throw e; }
+        setStatus(`準備中 ${i + 1} / ${jobs.length}`, Math.round((i + 1) / jobs.length * 100));
+        if (i % 4 === 3) await tick();
+      }
+      if (!files.length || !navigator.canShare({ files })) { setStatus("這個瀏覽器無法分享這些檔案，請改用「下載全部 ZIP」。", 0); return; }
+      prepared = { key: prepKey(), files };
+      setStatus(`${files.length} 張已準備好，再按一次「存到照片」。`, 100);
+    } catch (e) { setStatus("準備失敗：" + e.message, 0); }
+    finally { setBusy(false); if (prepared) $("saveEach").textContent = `存到照片（${prepared.files.length} 張）`; }
+  }
+
+  async function saveEach() {
+    if (st.busy || !st.tiles.length) return;
+    if (canShareFiles()) return shareToPhotos();
+    const { jobs, scales } = jobList();
+    if (!scales.length) { setStatus("請至少勾選一種輸出解析度。"); return; }
+    setBusy(true);
+    let saved = 0;
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        const j = jobs[i];
+        let blob;
+        try { blob = await renderTile(j.it, j.t, j.sc, fmt()); }
+        catch (e) { if (e.skip) continue; throw e; }
+        setStatus(`第 ${i + 1} / ${jobs.length} 張：${j.file}，請在提示中確認儲存`, Math.round(i / jobs.length * 100));
+        let r = await saveFile(j.file, blob);
+        for (let k = 0; r === "rate" && k < 5; k++) { await new Promise((ok) => setTimeout(ok, 1500)); r = await saveFile(j.file, blob); }
+        if (r === "declined") { setStatus(`已停止逐張儲存，共存了 ${saved} 張。`, 0); return; }
+        if (r === "saved") saved++;
+      }
+      setStatus(`完成，共存了 ${saved} 張。`, 100);
+    } catch (e) {
+      setStatus("儲存失敗：" + e.message, 0);
+    } finally { setBusy(false); }
+  }
+
+  // ---------- 切割預覽 ----------
+  function clearResults() {
+    $("thumbs").innerHTML = ""; $("resEmpty").hidden = false; $("resTitle").textContent = "切割結果";
+    st.cutDone = false; updateButtons();
+  }
+  async function cut() {
+    if (st.busy || !st.tiles.length) return;
+    const it = item();
+    setBusy(true);
+    const box = $("thumbs"); box.innerHTML = "";
+    const MAX_THUMBS = 400, n = Math.min(MAX_THUMBS, st.tiles.length);
+    try {
+      for (let i = 0; i < n; i++) {
+        const t = st.tiles[i];
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "thumb";
+        const c = document.createElement("canvas");
+        const S = 160, k = Math.min(S / t.w, S / t.h);
+        c.width = Math.max(1, Math.round(t.w * k)); c.height = Math.max(1, Math.round(t.h * k));
+        const g = c.getContext("2d");
+        g.imageSmoothingEnabled = k < 1; g.imageSmoothingQuality = "high";
+        g.drawImage(it.img, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
+        const sp = document.createElement("span");
+        sp.innerHTML = `<b>#${t.index}</b> <span class="num">${t.w}×${t.h}</span>`;
+        b.append(c, sp);
+        b.addEventListener("click", () => openViewer(i));
+        box.appendChild(b);
+        if (i % 12 === 11) { setStatus(`產生預覽 ${i + 1} / ${n}`, Math.round((i + 1) / n * 100)); await tick(); }
+      }
+      $("resEmpty").hidden = true;
+      $("resTitle").textContent = `切割結果 · 共 ${st.tiles.length} 張` + (st.tiles.length > MAX_THUMBS ? `（預覽前 ${MAX_THUMBS} 張）` : "") + (st.items.length > 1 ? `（${it.name}）` : "");
+      st.cutDone = true;
+      setStatus(`已切成 ${st.tiles.length} 張。點縮圖可看原始解析度。`, 100);
+    } finally { setBusy(false); }
+    if (window.matchMedia("(max-width: 899px)").matches) $("resTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+    if ($("autoDl").checked) downloadZip();
+  }
+
+  // ---------- 單張檢視 ----------
+  function openViewer(i) {
+    const it = item();
+    if (!it || !st.tiles[i]) return;
+    st.viewIdx = i;
+    const t = st.tiles[i];
+    const c = $("vCanvas");
+    c.width = t.w; c.height = t.h;
+    const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
+    g.drawImage(it.img, t.x, t.y, t.w, t.h, 0, 0, t.w, t.h);
+    $("vMeta").innerHTML = `<b>#${t.index}</b>　${esc(t.name)}　<span class="num">${t.w} × ${t.h} px</span>　位置 <span class="num">(${t.x}, ${t.y})</span>`;
+    $("vPrev").disabled = i <= 0; $("vNext").disabled = i >= st.tiles.length - 1;
+    applyFit();
+    $("viewer").hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+  function applyFit() {
+    const sc = $("vScroll");
+    sc.classList.toggle("fit", st.fit); sc.classList.toggle("real", !st.fit);
+    $("vMode").textContent = st.fit ? "實際像素 100%" : "符合畫面";
+    const c = $("vCanvas");
+    if (st.fit) { c.style.width = ""; c.style.height = ""; }
+    else { const d = window.devicePixelRatio || 1; c.style.width = c.width / d + "px"; c.style.height = c.height / d + "px"; }
+  }
+  function closeViewer() { $("viewer").hidden = true; document.body.style.overflow = ""; }
+  $("vClose").addEventListener("click", closeViewer);
+  $("vPrev").addEventListener("click", () => openViewer(st.viewIdx - 1));
+  $("vNext").addEventListener("click", () => openViewer(st.viewIdx + 1));
+  $("vMode").addEventListener("click", () => { st.fit = !st.fit; applyFit(); });
+  $("vSave").addEventListener("click", async () => {
+    const it = item(), t = st.tiles[st.viewIdx]; if (!it || !t) return;
+    const f = fmt();
+    try {
+      const blob = await renderTile(it, t, { f: 1 }, f);
+      const name = `${it.name}_${t.name}.${f === "jpg" ? "jpg" : "png"}`;
+      const r = await saveFile(name, blob);
+      setStatus(r === "saved" ? `已儲存 ${name}（原始解析度）` : r === "declined" ? "已取消儲存。" : "請稍後再試一次。");
+    } catch (e) { setStatus("儲存失敗：" + e.message); }
+  });
+
+  // ---------- 鍵盤 ----------
+  document.addEventListener("keydown", (e) => {
+    if (!$("viewer").hidden) {
+      if (e.key === "Escape") closeViewer();
+      if (e.key === "ArrowLeft" && st.viewIdx > 0) openViewer(st.viewIdx - 1);
+      if (e.key === "ArrowRight" && st.viewIdx < st.tiles.length - 1) openViewer(st.viewIdx + 1);
+      return;
+    }
+    const tag = (e.target && e.target.tagName) || "";
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+    const s = st.sel, it = item();
+    if (!s || !it || st.busy) return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSelected(); return; }
+    const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const d = dirs[e.key]; if (!d) return;
+    const stepPx = e.shiftKey ? 10 : 1;
+    e.preventDefault();
+    pushHist(it);
+    if (s.type === "r") {
+      const r = it.regions[s.i]; if (!r) return;
+      r.x = clamp(r.x + d[0] * stepPx, 0, Math.max(0, it.W - r.w)); r.y = clamp(r.y + d[1] * stepPx, 0, Math.max(0, it.H - r.h));
+      updateRegionInputs(s.i);
+    } else {
+      const delta = (s.type === "x" ? d[0] : d[1]) * stepPx; if (!delta) { it.hist.pop(); return; }
+      const arr = s.type === "x" ? st.bounds.xb : st.bounds.yb;
+      moveLine(s.type, s.i, arr[s.i] + delta);
+    }
+    recompute();
+  });
+
+  $("cut").addEventListener("click", cut);
+  $("dlZip").addEventListener("click", downloadZip);
+  $("dlZip2").addEventListener("click", downloadZip);
+  $("saveEach").addEventListener("click", saveEach);
+
+  document.querySelectorAll('#scales input, #customOn, #customPct, #fixOn, #fixW, input[name="fmt"], #subDir, #batchAll').forEach((el) => el.addEventListener("change", resetPrepared));
+  if (canShareFiles()) $("saveHint").textContent = "iPhone：「下載全部 ZIP」會存到「檔案」App，點一下就能解壓縮；想直接存進「照片」，請用結果區的「存到照片」。";
+  if (!window.claude && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+  renderInfo();
+  onMode();
+  makeSample().then(async (b) => {
+    if (st.items.length) return;
+    const img = await decodeBlob(b);
+    if (!img || st.items.length) return;
+    st.items.push(newItem(img, b, "範例圖片.png", true));
+    selectItem(0);
+    setStatus("目前是範例圖片，換成你自己的圖就能開始。");
+  });
+})();
+</script>
+
+</body>
+</html>
