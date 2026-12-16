@@ -243,6 +243,14 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
 .colorrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .colorrow input[type=color] { width: 44px; height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--bg); }
 #stitchPv { display: block; margin: 0 auto; max-width: 100%; }
+#stitchPv.tpl { touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+.tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.tpl-btn { all: unset; cursor: pointer; display: grid; gap: 4px; justify-items: center; padding: 6px 4px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface); font-size: 0.72rem; color: var(--muted); text-align: center; }
+.tpl-btn svg { width: 40px; height: 40px; display: block; }
+.tpl-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); color: var(--ink); }
+.tpl-btn:focus-visible { outline: 2px solid var(--accent); }
+.cell-edit { background: var(--soft); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
+.cell-edit select { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; flex: 1 1 160px; }
 .stitch-mat { padding: 12px; display: grid; place-items: center; }
 
 @media (prefers-reduced-motion: reduce) { .progress i { transition: none; } }
@@ -280,11 +288,37 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
         <p class="hint" id="stEmpty">先在上面選兩張以上的圖片（可以一次多選），用 ↑ ↓ 調整順序。</p>
         <h3>排列方式</h3>
         <div class="seg" role="radiogroup" aria-label="排列方式">
-          <input type="radio" name="slay" id="sl-v" value="v" checked><label for="sl-v">直向接成長圖</label>
+          <input type="radio" name="slay" id="sl-v" value="v" checked><label for="sl-v">直向長圖</label>
           <input type="radio" name="slay" id="sl-h" value="h"><label for="sl-h">橫向並排</label>
           <input type="radio" name="slay" id="sl-g" value="grid"><label for="sl-g">網格</label>
+          <input type="radio" name="slay" id="sl-t" value="tpl"><label for="sl-t">拼貼模板</label>
         </div>
         <label class="field" id="stColsRow" hidden style="max-width:200px"><span>網格每列幾張</span><input type="number" id="stCols" min="1" max="20" value="3" inputmode="numeric"></label>
+        <div id="tplBox" class="panel" hidden>
+          <div class="tpls" id="tpls"></div>
+          <h3>成品比例</h3>
+          <div class="seg" role="radiogroup" aria-label="成品比例">
+            <input type="radio" name="tratio" id="tr-1" value="1" checked><label for="tr-1">1:1</label>
+            <input type="radio" name="tratio" id="tr-45" value="0.8"><label for="tr-45">4:5</label>
+            <input type="radio" name="tratio" id="tr-34" value="0.75"><label for="tr-34">3:4</label>
+            <input type="radio" name="tratio" id="tr-916" value="0.5625"><label for="tr-916">9:16</label>
+            <input type="radio" name="tratio" id="tr-169" value="1.7778"><label for="tr-169">16:9</label>
+          </div>
+          <div class="row">
+            <label class="field"><span>成品寬度 px</span><input type="number" id="tplW" min="100" max="6000" value="2160" inputmode="numeric"></label>
+            <label class="field"><span>格子圓角 px</span><input type="number" id="tplR" min="0" value="0" inputmode="numeric"></label>
+          </div>
+          <div class="cell-edit" id="cellEdit" hidden>
+            <div class="row">
+              <b id="cellTitle" style="font-size:.9rem">第 1 格</b>
+              <select id="cellImg" aria-label="這一格放哪張圖"></select>
+            </div>
+            <label class="field"><span>放大：<b class="num" id="cellZOut">100%</b></span><input type="range" id="cellZ" min="100" max="600" value="100"></label>
+            <div class="row"><button class="btn ghost mini" type="button" id="cellReset">重設這格</button></div>
+          </div>
+          <p class="hint">點一下格子可以選取，在格子裡拖曳可移動圖片顯示的範圍；用滑桿、雙指或滾輪放大縮小，點兩下重設。圖片依上方清單的順序放進格子。</p>
+        </div>
+        <div id="unifyBox" class="panel">
         <h3 id="stUnifyTitle">統一寬度</h3>
         <div class="seg" role="radiogroup" aria-label="統一尺寸">
           <input type="radio" name="sunify" id="su-min" value="min" checked><label for="su-min">對齊最窄</label>
@@ -294,6 +328,7 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
         </div>
         <label class="field" id="stSizeRow" hidden style="max-width:200px"><span id="stSizeLabel">指定寬度 px</span><input type="number" id="stSize" min="1" value="1080" inputmode="numeric"></label>
         <p class="hint" id="stUnifyHint">「對齊最窄」會把每張縮成一樣寬，不會放大而變糊；「原尺寸」保留每張原本大小並置中。</p>
+        </div>
         <div class="row">
           <label class="field"><span>圖片間距 px</span><input type="number" id="stGap" min="0" value="0" inputmode="numeric"></label>
           <label class="field"><span>外框留白 px</span><input type="number" id="stPad" min="0" value="0" inputmode="numeric"></label>
@@ -1630,10 +1665,55 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
   const radio = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
   const stitchList = () => st.items.filter((i) => !i.sample);
 
+  // 拼貼模板：cols × rows 的格子單位，每格 [x, y, 寬, 高]
+  const TEMPLATES = [
+    { id: "g4", name: "四宮格", cols: 2, rows: 2, cells: [[0,0,1,1],[1,0,1,1],[0,1,1,1],[1,1,1,1]] },
+    { id: "g9", name: "九宮格", cols: 3, rows: 3, cells: [[0,0,1,1],[1,0,1,1],[2,0,1,1],[0,1,1,1],[1,1,1,1],[2,1,1,1],[0,2,1,1],[1,2,1,1],[2,2,1,1]] },
+    { id: "lr2", name: "左右兩格", cols: 2, rows: 1, cells: [[0,0,1,1],[1,0,1,1]] },
+    { id: "tb2", name: "上下兩格", cols: 1, rows: 2, cells: [[0,0,1,1],[0,1,1,1]] },
+    { id: "c3", name: "三直條", cols: 3, rows: 1, cells: [[0,0,1,1],[1,0,1,1],[2,0,1,1]] },
+    { id: "r3", name: "三橫條", cols: 1, rows: 3, cells: [[0,0,1,1],[0,1,1,1],[0,2,1,1]] },
+    { id: "l1r2", name: "左大右二", cols: 2, rows: 2, cells: [[0,0,1,2],[1,0,1,1],[1,1,1,1]] },
+    { id: "t1b2", name: "上大下二", cols: 2, rows: 2, cells: [[0,0,2,1],[0,1,1,1],[1,1,1,1]] },
+    { id: "t1b3", name: "上大下三", cols: 3, rows: 3, cells: [[0,0,3,2],[0,2,1,1],[1,2,1,1],[2,2,1,1]] },
+    { id: "l1r3", name: "左大右三", cols: 3, rows: 3, cells: [[0,0,2,3],[2,0,1,1],[2,1,1,1],[2,2,1,1]] },
+    { id: "b1s5", name: "大圖＋五小", cols: 3, rows: 3, cells: [[0,0,2,2],[2,0,1,1],[2,1,1,1],[0,2,1,1],[1,2,1,1],[2,2,1,1]] },
+    { id: "g6", name: "六格", cols: 2, rows: 3, cells: [[0,0,1,1],[1,0,1,1],[0,1,1,1],[1,1,1,1],[0,2,1,1],[1,2,1,1]] },
+  ];
+  let curTpl = TEMPLATES[1];
+  const crops = new WeakMap(); // 每張圖在格子裡的顯示範圍 { z, cx, cy }
+  let tsel = 0;
+  const getCrop = (it) => { let c = crops.get(it); if (!c) { c = { z: 1, cx: it.W / 2, cy: it.H / 2 }; crops.set(it, c); } return c; };
+  // 依格子大小算出圖片要取哪一塊（cover 填滿，再套用放大與位置）
+  function cropRect(it, w, h) {
+    const c = getCrop(it);
+    const s = Math.max(w / it.W, h / it.H) * c.z;
+    const sw = Math.min(it.W, w / s), sh = Math.min(it.H, h / s);
+    c.cx = clamp(c.cx, sw / 2, it.W - sw / 2); c.cy = clamp(c.cy, sh / 2, it.H - sh / 2);
+    return { sx: c.cx - sw / 2, sy: c.cy - sh / 2, sw, sh, s };
+  }
+  function tplLayout(list) {
+    const ratio = parseFloat(radio("tratio")) || 1;
+    const W = num("tplW", 2160, 100, 6000), H = Math.max(1, Math.round(W / ratio));
+    const gap = num("stGap", 0, 0, 5000), pad = num("stPad", 0, 0, 5000);
+    const t = curTpl;
+    const uw = (W - pad * 2 - gap * (t.cols - 1)) / t.cols, uh = (H - pad * 2 - gap * (t.rows - 1)) / t.rows;
+    if (uw < 4 || uh < 4) throw new Error("間距或外框太大，格子放不下了");
+    const cells = t.cells.map(([gx, gy, gw, gh], i) => {
+      const x = Math.round(pad + gx * (uw + gap)), y = Math.round(pad + gy * (uh + gap));
+      const x2 = Math.round(pad + (gx + gw) * (uw + gap) - gap), y2 = Math.round(pad + (gy + gh) * (uh + gap) - gap);
+      return { x, y, w: x2 - x, h: y2 - y, it: list[i] || null };
+    });
+    let k = 1;
+    if (W * H > MAX_CANVAS) k = Math.sqrt(MAX_CANVAS / (W * H)) * 0.999;
+    return { tpl: true, cells, rects: [], W, H, k, count: Math.min(list.length, cells.length), extra: Math.max(0, list.length - cells.length), r: num("tplR", 0, 0, 5000) };
+  }
+
   function stitchLayout() {
     const list = stitchList();
     if (!list.length) throw new Error("請先載入圖片（可以一次選多張）");
     const lay = radio("slay"), unify = radio("sunify");
+    if (lay === "tpl") return tplLayout(list);
     const gap = num("stGap", 0, 0, 5000), pad = num("stPad", 0, 0, 5000), cols0 = num("stCols", 3, 1, 50);
     const key = lay === "h" ? "h" : "w";
     let target = null;
@@ -1703,6 +1783,7 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const g = cv.getContext("2d");
     sum.classList.remove("err");
+    $("cellEdit").hidden = true;
     let L;
     try { L = stitchLayout(); }
     catch (e) {
@@ -1717,8 +1798,17 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
     cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
     cv.style.width = cw + "px"; cv.style.height = ch + "px";
     g.setTransform(dpr * sc, 0, 0, dpr * sc, 0, 0);
+    stView = { sc, L };
     paintStitch(g, L, true);
     const outW = Math.round(L.W * L.k), outH = Math.round(L.H * L.k);
+    if (L.tpl) {
+      const empty = L.cells.filter((c) => !c.it).length;
+      sum.innerHTML = `「${curTpl.name}」${L.cells.length} 格，成品 ${outW} × ${outH} px` +
+        (empty ? `<small>還有 ${empty} 格是空的，再選幾張圖就會自動補上。</small>` : "") +
+        (L.extra ? `<small>多出 ${L.extra} 張圖沒放進去，可以換格子比較多的模板。</small>` : "");
+      renderCellEdit(L);
+      return;
+    }
     sum.innerHTML = `${L.count} 張拼成 ${outW} × ${outH} px` +
       (L.k < 1 ? `<small>原本會是 ${L.W} × ${L.H} px，超過手機能處理的大小，已自動縮小為 ${Math.round(L.k * 100)}%。</small>` : "");
   }
@@ -1731,6 +1821,29 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
       }
     } else { g.fillStyle = $("stBg").value; g.fillRect(0, 0, L.W, L.H); }
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    if (L.tpl) {
+      const rr = (x, y, w, h, r) => { g.beginPath(); if (r > 0 && g.roundRect) g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); else g.rect(x, y, w, h); };
+      L.cells.forEach((c, i) => {
+        g.save(); rr(c.x, c.y, c.w, c.h, L.r); g.clip();
+        if (c.it) {
+          const q = cropRect(c.it, c.w, c.h);
+          g.drawImage(c.it.img, q.sx, q.sy, q.sw, q.sh, c.x, c.y, c.w, c.h);
+        } else if (preview) {
+          g.fillStyle = "rgba(31,91,70,.12)"; g.fillRect(c.x, c.y, c.w, c.h);
+          g.fillStyle = "rgba(31,91,70,.55)"; g.font = `bold ${Math.round(Math.min(c.w, c.h) / 5)}px sans-serif`;
+          g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(i + 1), c.x + c.w / 2, c.y + c.h / 2);
+        }
+        g.restore();
+        if (preview) {
+          const u = 1 / (g.getTransform().a / (window.devicePixelRatio || 1) || 1);
+          if (i === tsel) { g.strokeStyle = "#ffd84a"; g.lineWidth = 3 * u; rr(c.x + 1.5 * u, c.y + 1.5 * u, c.w - 3 * u, c.h - 3 * u, L.r); g.stroke(); }
+          g.fillStyle = "rgba(10,20,15,.72)"; g.fillRect(c.x + 4 * u, c.y + 4 * u, 18 * u, 16 * u);
+          g.fillStyle = "#fff"; g.font = `bold ${11 * u}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+          g.fillText(String(i + 1), c.x + 13 * u, c.y + 12 * u);
+        }
+      });
+      return;
+    }
     for (const r of L.rects) {
       if (!preview && r.w === r.it.W && r.h === r.it.H && L.k === 1) g.imageSmoothingEnabled = false;
       else g.imageSmoothingEnabled = true;
@@ -1794,6 +1907,8 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
   function onStitchLayout() {
     const lay = radio("slay"), unify = radio("sunify");
     $("stColsRow").hidden = lay !== "grid";
+    $("tplBox").hidden = lay !== "tpl"; $("unifyBox").hidden = lay === "tpl";
+    $("stitchPv").classList.toggle("tpl", lay === "tpl");
     $("stSizeRow").hidden = unify !== "px";
     const dim = lay === "h" ? "高度" : "寬度";
     $("stUnifyTitle").textContent = "統一" + dim;
@@ -1805,6 +1920,108 @@ body[data-app="stitch"] .split-only, body[data-app="split"] .stitch-only { displ
       : "「對齊最窄」會把每張縮成一樣寬，不會放大而變糊；「原尺寸」保留每張原本大小並置中。";
     drawStitch();
   }
+  let stView = null;
+  // 模板選單（小縮圖）
+  TEMPLATES.forEach((t) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tpl-btn"; b.dataset.tpl = t.id;
+    const u = 40 / Math.max(t.cols, t.rows), ox = (40 - u * t.cols) / 2, oy = (40 - u * t.rows) / 2;
+    b.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">` + t.cells.map(([x, y, w, h]) =>
+      `<rect x="${ox + x * u + 1}" y="${oy + y * u + 1}" width="${w * u - 2}" height="${h * u - 2}" rx="2" fill="currentColor" opacity=".55"/>`).join("") + `</svg>${t.name}`;
+    b.addEventListener("click", () => { curTpl = t; tsel = 0; syncTpl(); drawStitch(); });
+    $("tpls").appendChild(b);
+  });
+  function syncTpl() { document.querySelectorAll(".tpl-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tpl === curTpl.id))); }
+  syncTpl();
+
+  function renderCellEdit(L) {
+    const list = stitchList();
+    tsel = clamp(tsel, 0, L.cells.length - 1);
+    const c = L.cells[tsel];
+    $("cellEdit").hidden = false;
+    $("cellTitle").textContent = `第 ${tsel + 1} 格`;
+    const sel = $("cellImg");
+    if (document.activeElement !== sel) {
+      sel.disabled = !c.it;
+      sel.innerHTML = !c.it ? `<option value="-1" selected>（空白：多選幾張圖就會補上）</option>` :
+        list.map((it, i) => `<option value="${i}" ${it === c.it ? "selected" : ""}>${i + 1}. ${esc(it.fileName)}</option>`).join("");
+    }
+    const z = c.it ? getCrop(c.it).z : 1;
+    $("cellZ").disabled = $("cellReset").disabled = !c.it;
+    if (document.activeElement !== $("cellZ")) $("cellZ").value = Math.round(z * 100);
+    $("cellZOut").textContent = Math.round(z * 100) + "%";
+  }
+  // 換圖：把選到的圖和這一格原本的圖交換順序
+  $("cellImg").addEventListener("change", () => {
+    const list = stitchList(), j = +$("cellImg").value; if (j < 0) return;
+    const a = list[tsel], b = list[j];
+    if (!b || a === b) return;
+    const cur = item();
+    if (!a) return;
+    const ia = st.items.indexOf(a), ib = st.items.indexOf(b);
+    [st.items[ia], st.items[ib]] = [st.items[ib], st.items[ia]];
+    st.cur = Math.max(0, st.items.indexOf(cur));
+    $("cellImg").blur(); renderQueue();
+  });
+  $("cellZ").addEventListener("input", () => {
+    const L = stView && stView.L, c = L && L.tpl && L.cells[tsel]; if (!c || !c.it) return;
+    getCrop(c.it).z = (parseInt($("cellZ").value, 10) || 100) / 100; drawStitch();
+  });
+  $("cellReset").addEventListener("click", () => {
+    const L = stView && stView.L, c = L && L.tpl && L.cells[tsel]; if (!c || !c.it) return;
+    crops.delete(c.it); drawStitch();
+  });
+
+  // 在預覽上拖曳、縮放格子裡的圖
+  const sv = $("stitchPv"), sptr = new Map();
+  let sdrag = null, sgest = null;
+  const sLocal = (e) => { const r = sv.getBoundingClientRect(); return { x: (e.clientX - r.left) / stView.sc, y: (e.clientY - r.top) / stView.sc }; };
+  const cellAt = (p) => stView.L.cells.findIndex((c) => p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h);
+  sv.addEventListener("pointerdown", (e) => {
+    if (!stView || !stView.L.tpl || st.busy) return;
+    try { sv.setPointerCapture(e.pointerId); } catch (_) {}
+    const p = sLocal(e); sptr.set(e.pointerId, p);
+    if (sptr.size === 2) {
+      const c = stView.L.cells[tsel]; sdrag = null;
+      if (c && c.it) { const [a, b] = [...sptr.values()]; sgest = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: getCrop(c.it).z }; }
+      return;
+    }
+    const i = cellAt(p); if (i < 0) return;
+    if (i !== tsel) { tsel = i; drawStitch(); }
+    const c = stView.L.cells[i];
+    if (c.it) { sdrag = { last: p }; sv.style.cursor = "grabbing"; }
+  });
+  sv.addEventListener("pointermove", (e) => {
+    if (!sptr.has(e.pointerId) || !stView || !stView.L.tpl) return;
+    const p = sLocal(e); sptr.set(e.pointerId, p);
+    const c = stView.L.cells[tsel]; if (!c || !c.it) return;
+    if (sgest && sptr.size >= 2) {
+      const [a, b] = [...sptr.values()];
+      getCrop(c.it).z = clamp(sgest.z0 * Math.hypot(a.x - b.x, a.y - b.y) / sgest.d0, 1, 6); drawStitch(); return;
+    }
+    if (!sdrag) return;
+    const q = cropRect(c.it, c.w, c.h), cr = getCrop(c.it);
+    cr.cx -= (p.x - sdrag.last.x) / q.s; cr.cy -= (p.y - sdrag.last.y) / q.s;
+    sdrag.last = p; drawStitch();
+  });
+  const sEnd = (e) => { sptr.delete(e.pointerId); if (sptr.size < 2) sgest = null; if (!sptr.size) { sdrag = null; sv.style.cursor = ""; } };
+  sv.addEventListener("pointerup", sEnd); sv.addEventListener("pointercancel", sEnd);
+  sv.addEventListener("wheel", (e) => {
+    if (!stView || !stView.L.tpl) return;
+    const i = cellAt(sLocal(e)); if (i < 0) return;
+    e.preventDefault(); tsel = i;
+    const c = stView.L.cells[i]; if (!c.it) { drawStitch(); return; }
+    const cr = getCrop(c.it); cr.z = clamp(cr.z * Math.exp(-e.deltaY * 0.002), 1, 6); drawStitch();
+  }, { passive: false });
+  sv.addEventListener("dblclick", (e) => {
+    if (!stView || !stView.L.tpl) return;
+    const i = cellAt(sLocal(e)); const c = i >= 0 && stView.L.cells[i];
+    if (c && c.it) { crops.delete(c.it); tsel = i; drawStitch(); }
+  });
+  ["gesturestart", "gesturechange"].forEach((t) => sv.addEventListener(t, (e) => e.preventDefault()));
+  document.querySelectorAll('input[name="tratio"]').forEach((r) => r.addEventListener("change", drawStitch));
+  ["tplW", "tplR"].forEach((id) => $(id).addEventListener("input", drawStitch));
+
   document.querySelectorAll('input[name="app"]').forEach((r) => r.addEventListener("change", onApp));
   document.querySelectorAll('input[name="slay"], input[name="sunify"]').forEach((r) => r.addEventListener("change", onStitchLayout));
   ["stCols", "stSize", "stGap", "stPad", "stBg"].forEach((id) => $(id).addEventListener("input", drawStitch));
